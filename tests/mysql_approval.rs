@@ -162,10 +162,11 @@ async fn approval_and_crash_recovery() -> sqlx::Result<()> {
     for case in ["reject", "expire-pending", "expire-approved"] {
         terminal_case(&pool, case).await?;
     }
+    scheduler_restarts(&pool).await?;
     Ok(())
 }
 
-async fn terminal_case(db: &MySqlPool, case: &str) -> sqlx::Result<()> {
+async fn waiting_case(db: &MySqlPool, case: &str) -> sqlx::Result<(u64, u64, u64, [u8; 32])> {
     let mut tx = db.begin().await?;
     let event=sqlx::query("INSERT INTO webhook_events(page_id,event_key,topic,payload,status) VALUES(1,?,'message','{}','processed')")
         .bind(case).execute(tx.as_mut()).await?.last_insert_id();
@@ -188,6 +189,11 @@ async fn terminal_case(db: &MySqlPool, case: &str) -> sqlx::Result<()> {
     let id = request_approval(db, &draft, "pending reply", &secret, case)
         .await?
         .unwrap();
+    Ok((id, run, conversation, secret))
+}
+
+async fn terminal_case(db: &MySqlPool, case: &str) -> sqlx::Result<()> {
+    let (id, run, conversation, secret) = waiting_case(db, case).await?;
     assert_eq!(expire_next_reply(db).await?, None);
     let (decision, terminal) = if case == "reject" {
         // A handoff blocks sending; the authorized reviewer may still close the waiting step.
@@ -262,4 +268,89 @@ async fn terminal_case(db: &MySqlPool, case: &str) -> sqlx::Result<()> {
     .await?;
     assert_eq!(outgoing, 0);
     Ok(())
+}
+
+// Kill and reap only the child started by this fixture, including on assertion failure.
+struct Scheduler(std::process::Child);
+
+impl Scheduler {
+    fn start() -> Self {
+        Self(
+            Command::new(env!("CARGO_BIN_EXE_scheduler"))
+                .env(
+                    "AUTOMARKETING_DATABASE_URL",
+                    std::env::var("AUTOMARKETING_MYSQL_TEST_URL").unwrap(),
+                )
+                .spawn()
+                .unwrap(),
+        )
+    }
+}
+
+impl Drop for Scheduler {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+async fn make_due(db: &MySqlPool, id: u64) -> sqlx::Result<()> {
+    sqlx::query("UPDATE approvals SET expires_at=UTC_TIMESTAMP(6) WHERE id=?")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+async fn wait_for_expiry(db: &MySqlPool, id: u64, run: u64) -> sqlx::Result<()> {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let status: String = sqlx::query_scalar("SELECT status FROM approvals WHERE id=?")
+            .bind(id)
+            .fetch_one(db)
+            .await?;
+        if status == "expired" {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "scheduler did not expire approval {id}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let result: (String, u32, i64, i64) = sqlx::query_as(
+        "SELECT status,tool_calls_used,
+        (SELECT COUNT(*) FROM run_events WHERE run_id=r.id AND kind='approval_expired'),
+        (SELECT COUNT(*) FROM messenger_messages WHERE run_id=r.id AND author='agent')
+        FROM runs r WHERE id=?",
+    )
+    .bind(run)
+    .fetch_one(db)
+    .await?;
+    assert_eq!(result, ("expired".into(), 0, 1, 0));
+    Ok(())
+}
+
+async fn scheduler_restarts(db: &MySqlPool) -> sqlx::Result<()> {
+    let (a, run_a, _, _) = waiting_case(db, "scheduler-a").await?;
+    let (b, run_b, _, _) = waiting_case(db, "scheduler-b").await?;
+    make_due(db, a).await?;
+    let first = Scheduler::start();
+    let mut second = Scheduler::start();
+    wait_for_expiry(db, a, run_a).await?;
+    let still_pending: String = sqlx::query_scalar("SELECT status FROM approvals WHERE id=?")
+        .bind(b)
+        .fetch_one(db)
+        .await?;
+    assert_eq!(still_pending, "pending");
+    drop(first);
+    make_due(db, b).await?;
+    wait_for_expiry(db, b, run_b).await?;
+    assert!(second.0.try_wait().unwrap().is_none());
+    drop(second);
+
+    let (c, run_c, _, _) = waiting_case(db, "scheduler-restart").await?;
+    make_due(db, c).await?;
+    let _restarted = Scheduler::start();
+    wait_for_expiry(db, c, run_c).await
 }
