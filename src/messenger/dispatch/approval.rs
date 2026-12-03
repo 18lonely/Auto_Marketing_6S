@@ -150,34 +150,157 @@ async fn checked(
     Ok(Some((reply, row.try_get("status")?, row.try_get("id")?)))
 }
 
-/// actor is the authenticated user from the web session.
+/// Actor comes from the authenticated web session. Both decisions use the same
+/// credential and current-revision checks, including when acknowledging a retry.
 pub async fn approve_reply(
     pool: &MySqlPool,
     approval: u64,
     actor: u64,
     link_secret: &[u8; 32],
 ) -> sqlx::Result<bool> {
+    decide(pool, approval, actor, link_secret, Decision::Approve).await
+}
+
+pub async fn reject_reply(
+    pool: &MySqlPool,
+    approval: u64,
+    actor: u64,
+    link_secret: &[u8; 32],
+) -> sqlx::Result<bool> {
+    decide(pool, approval, actor, link_secret, Decision::Reject).await
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Decision {
+    Approve,
+    Reject,
+}
+
+async fn decide(
+    pool: &MySqlPool,
+    approval: u64,
+    actor: u64,
+    link_secret: &[u8; 32],
+    decision: Decision,
+) -> sqlx::Result<bool> {
     let mut tx = pool.begin().await?;
-    let Some((reply, status, _)) = checked(&mut tx, approval).await? else {
-        return Ok(false);
+    let row=sqlx::query("SELECT a.status,s.id AS step_id,s.status AS step_status,r.id AS run_id,r.status AS run_status FROM approvals a
+        JOIN run_steps s ON s.id=a.step_id AND s.revision=a.revision AND s.action='messenger_reply' AND s.payload=a.content_snapshot
+        JOIN runs r ON r.id=s.run_id JOIN workflows w ON w.id=r.workflow_id AND w.approver_id=a.approver_id
+        JOIN pages p ON p.id=w.page_id
+        LEFT JOIN resource_grants g ON g.page_id=p.id AND g.grantee_id=a.approver_id AND g.permission='approve'
+        WHERE a.id=? AND a.approver_id=? AND a.token_hash=UNHEX(SHA2(?,256))
+        AND (p.owner_id=a.approver_id OR g.id IS NOT NULL) FOR UPDATE")
+        .bind(approval).bind(actor).bind(link_secret.as_slice()).fetch_optional(tx.as_mut()).await?;
+    let Some(row) = row else { return Ok(false) };
+    let target = match decision {
+        Decision::Approve => "approved",
+        Decision::Reject => "rejected",
     };
-    if reply.draft.approver_id != Some(actor) || !matches!(status.as_str(), "pending" | "approved")
+    let status: String = row.try_get("status")?;
+    if status != "pending" {
+        return Ok(status == target);
+    }
+    if row.try_get::<String, _>("step_status")? != "waiting"
+        || row.try_get::<String, _>("run_status")? != "waiting_approval"
     {
         return Ok(false);
     }
-    let matches: bool =
-        sqlx::query_scalar("SELECT token_hash=UNHEX(SHA2(?,256)) FROM approvals WHERE id=?")
-            .bind(link_secret.as_slice())
-            .bind(approval)
-            .fetch_one(tx.as_mut())
-            .await?;
-    if !matches {
+    if decision == Decision::Approve && checked(&mut tx, approval).await?.is_none() {
         return Ok(false);
     }
-    sqlx::query("UPDATE approvals SET status='approved',decided_at=UTC_TIMESTAMP(6) WHERE id=? AND status='pending'")
-        .bind(approval).execute(tx.as_mut()).await?;
+    let updated = sqlx::query(
+        "UPDATE approvals SET status=?,decided_at=UTC_TIMESTAMP(6)
+        WHERE id=? AND status='pending' AND expires_at>UTC_TIMESTAMP(6)",
+    )
+    .bind(target)
+    .bind(approval)
+    .execute(tx.as_mut())
+    .await?
+    .rows_affected();
+    if updated != 1 {
+        return Ok(false);
+    }
+    if decision == Decision::Reject {
+        end_wait(
+            &mut tx,
+            row.try_get("run_id")?,
+            row.try_get("step_id")?,
+            approval,
+            "cancelled",
+            "approval_rejected",
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(true)
+}
+
+// Caller holds the current waiting step and run under a row lock.
+async fn end_wait(
+    tx: &mut Transaction<'_, MySql>,
+    run: u64,
+    step: u64,
+    approval: u64,
+    status: &str,
+    event: &str,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE run_steps SET status=? WHERE id=?")
+        .bind(status)
+        .bind(step)
+        .execute(tx.as_mut())
+        .await?;
+    sqlx::query(
+        "UPDATE runs SET status=?,finished_at=UTC_TIMESTAMP(6),last_seq=last_seq+1 WHERE id=?",
+    )
+    .bind(status)
+    .bind(run)
+    .execute(tx.as_mut())
+    .await?;
+    sqlx::query(
+        "INSERT INTO run_events(run_id,seq,step_id,kind,payload)
+        SELECT id,last_seq,?,?,JSON_OBJECT('approval_id',?) FROM runs WHERE id=?",
+    )
+    .bind(step)
+    .bind(event)
+    .bind(approval)
+    .bind(run)
+    .execute(tx.as_mut())
+    .await?;
+    sqlx::query("UPDATE messenger_conversations SET active_run_id=NULL WHERE active_run_id=?")
+        .bind(run)
+        .execute(tx.as_mut())
+        .await?;
+    Ok(())
+}
+
+/// Expire one waiting Messenger step. A previous approval remains in the audit
+/// trail even if its send window elapsed before the worker resumed.
+pub async fn expire_next_reply(pool: &MySqlPool) -> sqlx::Result<Option<u64>> {
+    let mut tx = pool.begin().await?;
+    let row=sqlx::query("SELECT a.id,s.id AS step_id,r.id AS run_id FROM approvals a
+        JOIN run_steps s ON s.id=a.step_id AND s.revision=a.revision AND s.action='messenger_reply' AND s.status='waiting'
+        JOIN runs r ON r.id=s.run_id AND r.status='waiting_approval'
+        WHERE a.status IN ('pending','approved') AND a.expires_at<=UTC_TIMESTAMP(6)
+        ORDER BY a.expires_at,a.id LIMIT 1 FOR UPDATE SKIP LOCKED")
+        .fetch_optional(tx.as_mut()).await?;
+    let Some(row) = row else { return Ok(None) };
+    let approval = row.try_get("id")?;
+    sqlx::query("UPDATE approvals SET status='expired' WHERE id=? AND status='pending'")
+        .bind(approval)
+        .execute(tx.as_mut())
+        .await?;
+    end_wait(
+        &mut tx,
+        row.try_get("run_id")?,
+        row.try_get("step_id")?,
+        approval,
+        "expired",
+        "approval_expired",
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Some(approval))
 }
 
 pub async fn resume_reply<F, Fut>(

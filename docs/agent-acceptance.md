@@ -1,4 +1,4 @@
-﻿# Hợp đồng tác động và kết quả chạy trên Windows
+# Hợp đồng tác động và kết quả chạy trên Windows
 
 ## Ai được thấy dữ liệu và ai được gửi
 
@@ -38,6 +38,7 @@ Máy chạy Windows 11 Pro, build 26300, Intel i7-10850H, khoảng 23,75 GiB RAM
 
 - Nhận cùng tin bổ sung hai lần đồng thời trả về cùng ID tin, làm mất hiệu lực bản nháp cũ. Hai worker chỉ cấp được một lệnh gửi cho bản nháp mới.
 - Ở chính sách `required`, worker lưu bước chờ, snapshot, hạn và outbox trong một giao dịch. Phép thử kiểm sai người, sai mã, hết hạn, bản sửa, quyền bị thu hồi và xác nhận lặp. Thay bản nháp tạo revision và mã mới. Lệnh gửi đọc nội dung từ bản đã duyệt.
+- Người duyệt từ chối bước Messenger bắt buộc thì approval thành `rejected`, bước và run thành `cancelled`. Hai yêu cầu từ chối đồng thời chỉ ghi một sự kiện. Với bước còn chờ khi quá hạn, lượt quét chuyển bước và run sang `expired`, giải phóng hội thoại và giữ quyết định `approved` nếu đã có. Bộ thử mở kết nối mới và kiểm ngân sách cùng số tin gửi đều bằng 0 ở cả ba trường hợp.
 - Tiến trình con dừng bằng mã 77 ngay sau khi dịch vụ nhận giả ghi bền lệnh. Khi thiếu biên nhận hoặc bằng chứng có PSID khác, tin giữ ở `reconcile`. Khi tìm được bằng chứng trùng lệnh, tin và bước cùng thành `accepted`. Bộ nhận ghi một dòng; ngân sách ghi một lần gửi.
 - Hai Windows Job Object giữ hai tệp profile giả bằng khóa độc quyền. Hủy job A giải phóng khóa A trong khi B vẫn giữ khóa B. Cả hai job dùng tài khoản Windows hiện tại. Codex sandbox bị từ chối đọc thư mục bên cạnh, biến đánh dấu bị lọc khỏi môi trường và kết nối loopback vẫn thành công.
 - Chạy lại Codex CLI → dynamic tool → worker → MySQL đã kiểm trạng thái nguồn, sai turn, tham số dư, sai agent và hết lượt.
@@ -58,9 +59,10 @@ Khi chạy song song một phiên CLI dùng model giả, một tiến trình t�
 ## Chạy lại
 
 - Chạy `cargo test --locked` cho các phép thử mặc định. Với **mỗi** bộ MySQL, đặt `AUTOMARKETING_MYSQL_TEST_URL` trỏ đến một database thử trống riêng có tên bắt đầu bằng `automarketing_test_`. Chạy `cargo test --locked --test mysql_approval approval_and_crash_recovery -- --ignored`, `cargo test --locked --test mysql_messenger_send -- --ignored` và `cargo test --locked --test mysql_budget -- --ignored` với ba database tương ứng.
+- Để quét hạn một lượt, đặt `AUTOMARKETING_DATABASE_URL` trỏ tới MySQL đã nạp schema và chạy `cargo run --locked --example expire_messenger_approvals`. Mỗi lượt xử lý tối đa 100 bước Messenger đã hết hạn theo đồng hồ MySQL. Có thể chạy lại sau khi dừng.
 - Chạy `node tests/rag_vi.mjs keyword`. Để dùng embedding, cài `@huggingface/transformers@3.7.6` trong thư mục benchmark. Chuẩn bị bản local của `Xenova/multilingual-e5-small` tại revision `761b726dd34fb83930e26aab4e9ac3899aa1fa78`, gồm config, tokenizer, special tokens và `onnx/model_quantized.onnx`. Chạy `node tests/rag_vi.mjs embedding <model-dir> <đường-dẫn-dist/transformers.node.mjs>`. Quá trình đo chỉ đọc model local. Output JSON gồm từng câu, đáp án chuẩn, nguồn trả về và độ trễ p95.
 - Chạy `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/windows_ocr.ps1 -Iterations 500` để đo OCR. Máy cần có bộ ngôn ngữ Windows OCR.
 
 ## Phần cần nghiệm thu tiếp
 
-Còn thiếu Web/API đăng nhập duyệt và nhận callback Meta có chữ ký, kênh phát outbox qua Zalo, scheduler phục hồi tự động theo lease, phân loại echo/callback muộn, cơ chế hết hạn/từ chối để kết thúc run và chế độ test UC-10J trên ứng dụng. Cần kiểm hai danh tính Windows độc lập, giới hạn bước và mạng của mọi tool CLI, rút nguồn trong khi truy vấn, chất lượng hội thoại do người đánh giá và mức tải bền vững. Bài đăng thật trên Page thử được hoãn theo yêu cầu.
+Còn thiếu Web/API đăng nhập duyệt và nhận callback Meta có chữ ký, kênh phát outbox qua Zalo, scheduler phục hồi tự động theo lease, phân loại echo/callback muộn, tích hợp quét hạn vào scheduler và chế độ test UC-10J trên ứng dụng. Cần kiểm hai danh tính Windows độc lập, giới hạn bước và mạng của mọi tool CLI, rút nguồn trong khi truy vấn, chất lượng hội thoại do người đánh giá và mức tải bền vững. Bài đăng thật trên Page thử được hoãn theo yêu cầu.

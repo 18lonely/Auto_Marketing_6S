@@ -159,5 +159,107 @@ async fn approval_and_crash_recovery() -> sqlx::Result<()> {
     let state:(String,String,u32)=sqlx::query_as("SELECT s.status,m.status,r.tool_calls_used FROM run_steps s JOIN runs r ON r.id=s.run_id JOIN messenger_messages m ON m.run_id=r.id WHERE m.meta_mid='receipt-after-restart'").fetch_one(&pool).await?;
     assert_eq!(state, ("accepted".into(), "accepted".into(), 1));
     assert_eq!(resume_reply(&pool, id, no_send).await?, Dispatch::Blocked);
+    for case in ["reject", "expire-pending", "expire-approved"] {
+        terminal_case(&pool, case).await?;
+    }
+    Ok(())
+}
+
+async fn terminal_case(db: &MySqlPool, case: &str) -> sqlx::Result<()> {
+    let mut tx = db.begin().await?;
+    let event=sqlx::query("INSERT INTO webhook_events(page_id,event_key,topic,payload,status) VALUES(1,?,'message','{}','processed')")
+        .bind(case).execute(tx.as_mut()).await?.last_insert_id();
+    let run=sqlx::query("INSERT INTO runs(workflow_id,initiator_id,agent_id,revision_id,cli_version,model,trigger_kind,webhook_event_id,snapshot,status,tool_call_limit)
+        SELECT workflow_id,initiator_id,agent_id,revision_id,cli_version,model,trigger_kind,?,snapshot,'running',2 FROM runs WHERE id=1")
+        .bind(event).execute(tx.as_mut()).await?.last_insert_id();
+    let conversation = sqlx::query(
+        "INSERT INTO messenger_conversations(page_id,psid,active_run_id) VALUES(1,?,?)",
+    )
+    .bind(case)
+    .bind(run)
+    .execute(tx.as_mut())
+    .await?
+    .last_insert_id();
+    sqlx::query("INSERT INTO messenger_messages(conversation_id,event_id,author,run_id,occurred_at,content,status)
+        VALUES(?,?,'customer',?,UTC_TIMESTAMP(6),'{}','received')").bind(conversation).bind(event).bind(run).execute(tx.as_mut()).await?;
+    tx.commit().await?;
+    let draft = begin_draft(db, run).await?.unwrap();
+    let secret = [run as u8 + 10; 32];
+    let id = request_approval(db, &draft, "pending reply", &secret, case)
+        .await?
+        .unwrap();
+    assert_eq!(expire_next_reply(db).await?, None);
+    let (decision, terminal) = if case == "reject" {
+        // A handoff blocks sending; the authorized reviewer may still close the waiting step.
+        sqlx::query(
+            "UPDATE messenger_conversations SET mode='handoff',version=version+1 WHERE id=?",
+        )
+        .bind(conversation)
+        .execute(db)
+        .await?;
+        assert!(!reject_reply(db, id, 1, &secret).await?);
+        assert!(!reject_reply(db, id, 2, &[0; 32]).await?);
+        let (a, b) = tokio::join!(
+            reject_reply(db, id, 2, &secret),
+            reject_reply(db, id, 2, &secret)
+        );
+        assert!(a? && b?);
+        assert!(!approve_reply(db, id, 2, &secret).await?);
+        ("rejected", "cancelled")
+    } else {
+        if case == "expire-approved" {
+            assert!(approve_reply(db, id, 2, &secret).await?);
+            assert!(!reject_reply(db, id, 2, &secret).await?);
+        }
+        sqlx::query("UPDATE approvals SET expires_at=UTC_TIMESTAMP(6) WHERE id=?")
+            .bind(id)
+            .execute(db)
+            .await?;
+        let (a, b) = tokio::join!(expire_next_reply(db), expire_next_reply(db));
+        assert!(matches!((a?,b?),(Some(x),None)|(None,Some(x)) if x==id));
+        (
+            if case == "expire-approved" {
+                "approved"
+            } else {
+                "expired"
+            },
+            "expired",
+        )
+    };
+    let restarted = pool().await?;
+    assert_eq!(
+        resume_reply(&restarted, id, no_send).await?,
+        Dispatch::Blocked
+    );
+    assert_eq!(expire_next_reply(&restarted).await?, None);
+    let state: (String, String, String, Option<u64>, u32, i64, bool) = sqlx::query_as(
+        "SELECT a.status,s.status,r.status,c.active_run_id,r.tool_calls_used,
+        (SELECT COUNT(*) FROM run_events e WHERE e.run_id=r.id), r.finished_at IS NOT NULL
+        FROM approvals a JOIN run_steps s ON s.id=a.step_id JOIN runs r ON r.id=s.run_id
+        JOIN messenger_conversations c ON c.id=? WHERE a.id=?",
+    )
+    .bind(conversation)
+    .bind(id)
+    .fetch_one(&restarted)
+    .await?;
+    assert_eq!(
+        state,
+        (
+            decision.into(),
+            terminal.into(),
+            terminal.into(),
+            None,
+            0,
+            1,
+            true
+        )
+    );
+    let outgoing: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM messenger_messages WHERE run_id=? AND author='agent'",
+    )
+    .bind(run)
+    .fetch_one(&restarted)
+    .await?;
+    assert_eq!(outgoing, 0);
     Ok(())
 }
