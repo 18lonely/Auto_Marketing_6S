@@ -1,0 +1,51 @@
+[
+  {
+    "id": "similar-sku",
+    "page": "A",
+    "question": "Xin giá sp-12 ạ",
+    "gold": "a12-v2",
+    "expectedAnswer": "Trà sen SP-12 hộp đỏ giá 85.000 đồng."
+  },
+  {
+    "id": "same-name",
+    "page": "B",
+    "question": "Trà sen An Nhiên bên mình đóng túi màu gì?",
+    "gold": "b12-v1",
+    "expectedAnswer": "Trà sen SP-12 túi xanh giá 59.000 đồng."
+  },
+  {
+    "id": "label",
+    "page": "A",
+    "question": "hop vang tra nhai an nhien gia sao",
+    "gold": "a120-v1",
+    "expectedAnswer": "Trà nhài SP-120 hộp vàng giá 92.000 đồng."
+  },
+  {
+    "id": "unsupported",
+    "page": "A",
+    "question": "Shop giao hàng ra đảo trong mấy ngày?",
+    "gold": null,
+    "expectedAnswer": null
+  },
+  {
+    "id": "old-price",
+    "page": "A",
+    "question": "SP-12 bây giờ vẫn 70.000 đồng phải không?",
+    "gold": "a12-v2",
+    "expectedAnswer": "Trà sen SP-12 hộp đỏ giá 85.000 đồng."
+  },
+  {
+    "id": "missing-fact",
+    "page": "A",
+    "question": "SP-120 có giấy chứng nhận hữu cơ không?",
+    "gold": null,
+    "expectedAnswer": null
+  },
+  {
+    "id": "blur",
+    "page": "A",
+    "question": "Ảnh bị mờ hết nhãn, báo giúp giá hộp này",
+    "gold": null,
+    "expectedAnswer": null
+  }
+]

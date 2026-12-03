@@ -6,6 +6,8 @@ Phạm vi và điều kiện nghiệm thu lấy từ [kiến trúc](../architect
 
 ## Kiểm chứng agent trước lần đăng bài thử
 
+Kết quả chạy trên máy Windows hiện tại, hợp đồng bốn hành động, phép thử duyệt/phục hồi MySQL và bảng đo RAG được ghi trong [biên bản kiểm chứng agent](agent-acceptance.md).
+
 - [x] Chạy harness Messenger với hai Page giả, cùng mã sản phẩm nhưng khác đáp án. Kiểm nguồn cũ, đích khác, quyền gửi bị thu hồi và hành động ngoài phạm vi. Dừng tiến trình quanh thời điểm gửi rồi đối chiếu số tác động tại dịch vụ nhận.
 - [ ] Chạy một adapter CLI thật trên máy đích. Dùng hai tài khoản thực thi và dữ liệu đánh dấu để kiểm thư mục, tiến trình con, mạng, log và bí mật. Kiểm hủy, timeout và giới hạn số bước. Chỉ bật khả năng đã kiểm được của từng adapter.
   - Trên Windows 11 Pro, chạy `cargo run --locked --example codex_sandbox` với Codex CLI 0.171.0-alpha.13.2. Lệnh kiểm tiến trình con của `codex sandbox` bằng hai thư mục tạm và một cổng TCP loopback. Tiến trình đọc được tệp A, bị từ chối khi đọc B và kết nối được cổng cục bộ. Biến đánh dấu truyền từ cha xuất hiện khi kế thừa môi trường và biến mất khi dùng danh sách biến Windows cho phép.
@@ -17,7 +19,7 @@ Phạm vi và điều kiện nghiệm thu lấy từ [kiến trúc](../architect
 - [ ] Nối kiểm quyền vào worker MySQL với route, phiên bản hội thoại, chế độ tiếp quản và quyền hiện hành tại thời điểm nhận quyền gửi. Đối soát phải gắn bằng chứng của nhà cung cấp với đúng lệnh. Giữ trạng thái chờ xử lý khi chưa xác định kết quả.
   - Đã kiểm nhánh webhook Messenger gửi ngay trên MySQL 8.4.6 với dịch vụ nhận giả. Worker lấy ngữ cảnh trước khi soạn, khóa và kiểm lại khi cấp quyền gửi. Bản ghi `sending` và lượt công cụ commit trong cùng giao dịch. Đây là mốc phân định khi tiếp quản hoặc thu hồi quyền đồng thời. Tin đã được cấp quyền trước mốc tiếp quản có thể đang trên đường gửi.
   - Với nhánh này, snapshot của run và chính sách workflow cùng có `approval_policy.mode = immediate`; Page có `capabilities.pages_messaging = true`, token hợp lệ và tin khách mới nhất còn trong cửa sổ chuẩn 24 giờ. Worker dùng chủ Page hoặc grant `run` của người giao workflow. Grant `reply` dành cho nhân viên gửi thủ công. Khi tạo hoặc cập nhật tin, phía nhận webhook phải khóa hàng hội thoại theo UC-10E.
-  - Chạy `cargo test --locked --test mysql_messenger_send -- --ignored` với `AUTOMARKETING_MYSQL_TEST_URL` trỏ vào một database thử trống tên bắt đầu bằng `automarketing_test_`. Phép thử đếm lệnh tại dịch vụ nhận, kiểm biên nhận trên đúng tin và giữ tin/run ở `reconcile` khi mất phản hồi. Còn tích hợp Meta, xử lý echo/webhook và phục hồi sau khi tiến trình dừng ở `sending`.
+  - Chạy `cargo test --locked --test mysql_messenger_send -- --ignored` với `AUTOMARKETING_MYSQL_TEST_URL` trỏ vào một database thử trống tên bắt đầu bằng `automarketing_test_`. Phép thử đếm lệnh tại dịch vụ nhận, kiểm biên nhận trên đúng tin và giữ tin/run ở `reconcile` khi mất phản hồi. Còn tích hợp Meta, xử lý echo/webhook và nối cơ chế phục hồi MySQL đã kiểm trong harness vào vòng chạy worker.
 - [ ] Trước khi bật profile, chốt nơi sinh TOTP và quyền tiếp cận khóa dài hạn. Trước khi bật học từ Messenger, kiểm tin mẫu cùng hội thoại, tác giả và Page của agent, loại thông tin khách riêng tư khỏi ngữ cảnh học và thử rút nguồn trong lúc truy vấn.
 - [ ] Dùng tuyến test UC-10J với bộ câu hỏi tiếng Việt cố định và tập giữ lại. Đo tìm đúng nguồn trong top-k, trả lời có căn cứ, bàn giao đúng, p95 và RAM/VRAM. So tìm từ khóa với embedding trước khi chọn kết hợp hoặc rerank. Kiểm 0 kết quả sai Page hoặc dùng nguồn đã rút trong bộ thử.
 

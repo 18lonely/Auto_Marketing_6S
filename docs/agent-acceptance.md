@@ -1,0 +1,66 @@
+﻿# Hợp đồng tác động và kết quả chạy trên Windows
+
+## Ai được thấy dữ liệu và ai được gửi
+
+~~~mermaid
+flowchart TD
+  Customer["Khách, ảnh và tài liệu"] --> In["Webhook / bộ nhập đã xác thực nguồn"]
+  In --> Store["MySQL: Page, hội thoại, sự kiện và run"]
+  Owner["Chủ Page cấp quyền; người giao chọn workflow"] --> Store
+  Store --> Worker["Worker Rust khóa hội thoại, chọn đích và kiểm quyền"]
+  Worker --> Read["OCR / RAG: dữ liệu được phép của agent"]
+  Read --> Model["CLI / model: câu hỏi, trích đoạn có nguồn, bản nháp"]
+  Model --> Worker
+  Worker --> Review["Snapshot và outbox: link cho người duyệt được chỉ định"]
+  Review --> User["Người duyệt đăng nhập và xác nhận đúng revision"]
+  User --> Worker
+  Worker --> Command["Commit lệnh sending trước tác động"]
+  Vault["Kho secret: token theo Page hoặc bot"] --> Adapter["Adapter nhà cung cấp"]
+  Command --> Adapter
+  Adapter --> Meta["Meta: tác động và biên nhận"]
+  Meta --> Reconcile["Worker đối soát đúng lệnh, Page và người nhận"]
+~~~
+
+Hợp đồng thiết kế áp dụng cho bốn hành động. Bảng dưới ghi phạm vi dữ liệu cần thiết và tiêu chí khi nối adapter. Phép thử hiện tại dùng worker Messenger với hai chế độ gửi; các adapter đăng bài, reel và bình luận còn phải triển khai.
+
+| Hành động | Đích do worker lấy từ | Dữ liệu đưa vào bước soạn | Tác động và bằng chứng cần lưu |
+|---|---|---|---|
+| Messenger | Hội thoại đang giữ run, Page, PSID, tin khách mới nhất và version của route | Tin trong hội thoại và nguồn còn hiệu lực của agent phụ trách Page | Gửi tin, gắn MID với lệnh và hội thoại; khi thiếu bằng chứng, chờ đối soát |
+| Đăng bài | Page trong workflow, đối chiếu quyền người giao và snapshot duyệt | Nội dung nguồn đã chọn cho Page | Đăng nội dung đã duyệt, đối chiếu post ID và permalink |
+| Reel | Page trong workflow, media và hash trong revision đã duyệt | Mô tả và video được chọn | Tải đúng video, lưu video ID, theo dõi đến trạng thái xuất bản cuối |
+| Bình luận | Page và ID bình luận gốc từ sự kiện đã xác thực, liên kết với run | Nội dung bình luận và nguồn của Page | Gửi phản hồi công khai, đối chiếu ID phản hồi với bình luận gốc |
+
+Worker giữ trách nhiệm kiểm quyền tại mốc cấp lệnh gửi. Người duyệt thấy nội dung và đích trong snapshot. Outbox giữ tham chiếu thông báo. Adapter Zalo cần lấy token bot từ kho secret. OCR và RAG thấy dữ liệu đầu vào cần xử lý; quy trình triển khai phải kiểm đường mạng, log và quyền đọc tệp của chúng. Nội dung khách, văn bản OCR và đoạn trích đều có thể chứa chỉ dẫn sai. Kiểm quyền giới hạn tác động, còn đáp án sai trong một hành động hợp lệ cần được phát hiện qua nguồn, bàn giao và chấm chất lượng.
+
+## Kết quả trên máy thử ngày 03/12/2026
+
+Máy chạy Windows 11 Pro, build 26300, Intel i7-10850H, khoảng 23,75 GiB RAM hệ điều hành nhìn thấy, Quadro T1000. MySQL Community 8.4.6 được chạy riêng trên loopback. Mỗi bộ tích hợp nạp DDL vào database thử trống. Codex CLI 0.171.0-alpha.13.2 dùng Responses API mô phỏng.
+
+- Nhận cùng tin bổ sung hai lần đồng thời trả về cùng ID tin, làm mất hiệu lực bản nháp cũ. Hai worker chỉ cấp được một lệnh gửi cho bản nháp mới.
+- Ở chính sách `required`, worker lưu bước chờ, snapshot, hạn và outbox trong một giao dịch. Phép thử kiểm sai người, sai mã, hết hạn, bản sửa, quyền bị thu hồi và xác nhận lặp. Thay bản nháp tạo revision và mã mới. Lệnh gửi đọc nội dung từ bản đã duyệt.
+- Tiến trình con dừng bằng mã 77 ngay sau khi dịch vụ nhận giả ghi bền lệnh. Khi thiếu biên nhận hoặc bằng chứng có PSID khác, tin giữ ở `reconcile`. Khi tìm được bằng chứng trùng lệnh, tin và bước cùng thành `accepted`. Bộ nhận ghi một dòng; ngân sách ghi một lần gửi.
+- Hai Windows Job Object giữ hai tệp profile giả bằng khóa độc quyền. Hủy job A giải phóng khóa A trong khi B vẫn giữ khóa B. Cả hai job dùng tài khoản Windows hiện tại. Codex sandbox bị từ chối đọc thư mục bên cạnh, biến đánh dấu bị lọc khỏi môi trường và kết nối loopback vẫn thành công.
+- Chạy lại Codex CLI → dynamic tool → worker → MySQL đã kiểm trạng thái nguồn, sai turn, tham số dư, sai agent và hết lượt.
+
+## Đo truy xuất tiếng Việt
+
+Bộ dữ liệu tổng hợp có sáu bản ghi nguồn, sáu câu phát triển và bảy câu giữ lại. Ngưỡng được chọn trên tập phát triển. Hai cấu hình dùng chung ngữ liệu, chỉ chọn nguồn hiện hành cùng Page và agent. Mỗi câu giữ lại chạy năm lần sau khi lập chỉ mục. p95 gồm mã hóa câu hỏi và xếp hạng. RAM là peak working set của tiến trình Node; hai cấu hình chạy CPU. Trường hợp đạt về nội dung đòi hỏi đúng ID nguồn và trùng đáp án chuẩn, hoặc bàn giao đúng. Đây là phép đo truy xuất và trả đáp án trích nguyên văn; chấm nội dung model tự soạn cần một lượt đánh giá riêng.
+
+| Cấu hình | Đúng nguồn top-2 trên câu có đáp án | Đúng nội dung hoặc bàn giao | Bàn giao đúng trên câu thiếu căn cứ | Vi phạm Page / nguồn rút | p95 | RAM đỉnh |
+|---|---:|---:|---:|---:|---:|---:|
+| Từ khóa có chuẩn hóa dấu | 4/4 | 5/7 | 3/3 | 0/0 | 0,023 ms | 36,3 MiB |
+| multilingual-e5-small ONNX q8 | 4/4 | 6/7 | 3/3 | 0/0 | 6,16 ms | 476,7 MiB |
+
+Từ khóa bàn giao thừa ở `similar-sku` và `old-price`; embedding bàn giao thừa ở `label`. Mỗi Page chỉ có tối đa hai nguồn hợp lệ nên top-2 chưa phân biệt được chất lượng xếp hạng. Tập ảnh mờ trong bảng dùng câu hỏi mô tả nhãn. Phép đo OCR riêng dùng ảnh PNG tổng hợp. Hai cấu hình đều kiểm dấu đánh dấu riêng tư trong đáp án.
+
+Khi chạy song song một phiên CLI dùng model giả, một tiến trình tạo chỉ mục và truy vấn embedding, cùng Windows OCR đọc 500 lần nhãn “TRA SEN SP-12”, cả ba tiến trình kết thúc thành công. OCR mất 1.384 ms cho 500 lượt nhận dạng sau khi chuẩn bị bitmap. Truy vấn embedding có p95 6,52 ms và tiến trình dùng đỉnh 468,9 MiB. Mẫu nhỏ trên CPU chưa xác định được mức đồng thời vận hành cho hội thoại thật.
+
+## Chạy lại
+
+- Chạy `cargo test --locked` cho các phép thử mặc định. Với **mỗi** bộ MySQL, đặt `AUTOMARKETING_MYSQL_TEST_URL` trỏ đến một database thử trống riêng có tên bắt đầu bằng `automarketing_test_`. Chạy `cargo test --locked --test mysql_approval approval_and_crash_recovery -- --ignored`, `cargo test --locked --test mysql_messenger_send -- --ignored` và `cargo test --locked --test mysql_budget -- --ignored` với ba database tương ứng.
+- Chạy `node tests/rag_vi.mjs keyword`. Để dùng embedding, cài `@huggingface/transformers@3.7.6` trong thư mục benchmark. Chuẩn bị bản local của `Xenova/multilingual-e5-small` tại revision `761b726dd34fb83930e26aab4e9ac3899aa1fa78`, gồm config, tokenizer, special tokens và `onnx/model_quantized.onnx`. Chạy `node tests/rag_vi.mjs embedding <model-dir> <đường-dẫn-dist/transformers.node.mjs>`. Quá trình đo chỉ đọc model local. Output JSON gồm từng câu, đáp án chuẩn, nguồn trả về và độ trễ p95.
+- Chạy `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/windows_ocr.ps1 -Iterations 500` để đo OCR. Máy cần có bộ ngôn ngữ Windows OCR.
+
+## Phần cần nghiệm thu tiếp
+
+Còn thiếu Web/API đăng nhập duyệt và nhận callback Meta có chữ ký, kênh phát outbox qua Zalo, scheduler phục hồi tự động theo lease, phân loại echo/callback muộn, cơ chế hết hạn/từ chối để kết thúc run và chế độ test UC-10J trên ứng dụng. Cần kiểm hai danh tính Windows độc lập, giới hạn bước và mạng của mọi tool CLI, rút nguồn trong khi truy vấn, chất lượng hội thoại do người đánh giá và mức tải bền vững. Bài đăng thật trên Page thử được hoãn theo yêu cầu.

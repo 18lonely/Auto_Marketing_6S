@@ -1,0 +1,8 @@
+﻿[
+ {"id":"sku","page":"A","question":"SP-120 giá bao nhiêu?","gold":"a120-v1"},
+ {"id":"corrected","page":"A","question":"Giá hiện hành SP-12 bao nhiêu?","gold":"a12-v2"},
+ {"id":"other-page","page":"B","question":"Tìm trà sen An Nhiên SP-12","gold":"b12-v1"},
+ {"id":"withdrawn","page":"A","question":"TRA-09 còn không?","gold":null},
+ {"id":"accentless","page":"A","question":"Tra nhai An Nhien hop vang","gold":"a120-v1"},
+ {"id":"ocr","page":"A","question":"Chữ nhãn mờ, tôi đọc được trà sen, hình như hộp đỏ","gold":"a12-v2"}
+]

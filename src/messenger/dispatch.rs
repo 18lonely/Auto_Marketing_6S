@@ -1,13 +1,18 @@
-//! Admission for immediate, webhook-triggered Messenger replies.
+//! Admission for webhook-triggered Messenger replies.
+mod approval;
 use crate::storage::reserve_tool_call;
+pub use approval::{approve_reply, request_approval, resume_reply, revise_reply};
 use sqlx::{MySql, MySqlPool, Row, Transaction};
 use std::future::Future;
 
 /// Captured by the worker before drafting. The CLI never supplies routing fields.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DraftContext {
     run: u64,
     conversation: u64,
+    revision_id: u64,
+    policy_mode: String,
+    approver_id: Option<u64>,
     conversation_version: u64,
     route_version: u64,
     latest_input: u64,
@@ -15,6 +20,7 @@ pub struct DraftContext {
     psid: Vec<u8>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Outgoing {
     pub message_id: u64,
     pub page: String,
@@ -29,11 +35,16 @@ pub enum Dispatch {
     Reconcile,
 }
 
-async fn current(tx: &mut Transaction<'_, MySql>, run: u64) -> sqlx::Result<Option<DraftContext>> {
+async fn current(
+    tx: &mut Transaction<'_, MySql>,
+    run: u64,
+    status: &str,
+) -> sqlx::Result<Option<DraftContext>> {
     // Webhook ingestion and handoff writers must also lock the conversation
     // before changing its messages. Lock the grant so revocation is serialized.
     let row = sqlx::query(include_str!("reply_route.sql"))
         .bind(run)
+        .bind(status)
         .fetch_optional(tx.as_mut())
         .await?;
     let Some(row) = row else {
@@ -62,6 +73,9 @@ async fn current(tx: &mut Transaction<'_, MySql>, run: u64) -> sqlx::Result<Opti
     Ok(Some(DraftContext {
         run,
         conversation,
+        revision_id: row.try_get("revision_id")?,
+        policy_mode: row.try_get("policy_mode")?,
+        approver_id: row.try_get("approver_id")?,
         conversation_version: row.try_get("conversation_version")?,
         route_version: row.try_get("route_version")?,
         latest_input: latest.try_get("id")?,
@@ -72,7 +86,7 @@ async fn current(tx: &mut Transaction<'_, MySql>, run: u64) -> sqlx::Result<Opti
 
 pub async fn begin_draft(pool: &MySqlPool, run: u64) -> sqlx::Result<Option<DraftContext>> {
     let mut tx = pool.begin().await?;
-    let draft = current(&mut tx, run).await?;
+    let draft = current(&mut tx, run, "running").await?;
     tx.commit().await?;
     Ok(draft)
 }
@@ -90,21 +104,41 @@ where
     Fut: Future<Output = Option<Vec<u8>>>,
 {
     let mut tx = pool.begin().await?;
-    if text.trim().is_empty()
-        || current(&mut tx, draft.run).await?.as_ref() != Some(draft)
-        || !reserve_tool_call(&mut tx, draft.run).await?
+    if draft.policy_mode != "immediate"
+        || text.trim().is_empty()
+        || current(&mut tx, draft.run, "running").await?.as_ref() != Some(draft)
     {
+        tx.rollback().await?;
+        return Ok(Dispatch::Blocked);
+    }
+    send_checked(pool, tx, draft, text, None, send).await
+}
+
+async fn send_checked<F, Fut>(
+    pool: &MySqlPool,
+    mut tx: Transaction<'_, MySql>,
+    draft: &DraftContext,
+    text: &str,
+    step: Option<u64>,
+    send: F,
+) -> sqlx::Result<Dispatch>
+where
+    F: FnOnce(Outgoing) -> Fut,
+    Fut: Future<Output = Option<Vec<u8>>>,
+{
+    if !reserve_tool_call(&mut tx, draft.run).await? {
         tx.rollback().await?;
         return Ok(Dispatch::Blocked);
     }
     let id = sqlx::query(
         "INSERT INTO messenger_messages(conversation_id,author,run_id,occurred_at,content,status)
-         VALUES(?,'agent',?,UTC_TIMESTAMP(6),JSON_OBJECT('text',?,'reply_to',?),'sending')",
+         VALUES(?,'agent',?,UTC_TIMESTAMP(6),JSON_OBJECT('text',?,'reply_to',?,'page',?,'recipient_hex',HEX(?),'step',?),'sending')",
     )
     .bind(draft.conversation)
     .bind(draft.run)
     .bind(text)
     .bind(draft.latest_input)
+    .bind(&draft.page).bind(&draft.psid).bind(step)
     .execute(tx.as_mut())
     .await?
     .last_insert_id();
@@ -116,6 +150,64 @@ where
         text: text.to_owned(),
     })
     .await;
+    finish_send(pool, id, draft.run, step, receipt).await
+}
+
+pub struct ProviderEvidence {
+    pub command: Outgoing,
+    pub receipt: Vec<u8>,
+}
+
+/// A trusted provider adapter looks up evidence for this exact stored command.
+/// A missing receipt keeps the command pending and consumes no further tool calls.
+pub async fn recover_reply<F, Fut>(pool: &MySqlPool, id: u64, lookup: F) -> sqlx::Result<Dispatch>
+where
+    F: FnOnce(Outgoing) -> Fut,
+    Fut: Future<Output = Option<ProviderEvidence>>,
+{
+    let row=sqlx::query("SELECT run_id, CAST(content->>'$.page' AS CHAR CHARACTER SET utf8mb4) AS page,
+        UNHEX(JSON_UNQUOTE(content->'$.recipient_hex')) AS psid, CAST(content->>'$.text' AS CHAR CHARACTER SET utf8mb4) AS body,
+        CAST(NULLIF(JSON_UNQUOTE(content->'$.step'),'null') AS UNSIGNED) AS step
+        FROM messenger_messages WHERE id=? AND author='agent' AND status IN ('sending','reconcile') AND meta_mid IS NULL")
+        .bind(id).fetch_optional(pool).await?;
+    let Some(row) = row else {
+        return Ok(Dispatch::Blocked);
+    };
+    let (page, psid) = (
+        row.try_get::<Option<String>, _>("page")?,
+        row.try_get::<Option<Vec<u8>>, _>("psid")?,
+    );
+    let receipt = if let (Some(page), Some(psid)) = (page, psid) {
+        let expected = Outgoing {
+            message_id: id,
+            page,
+            psid,
+            text: row.try_get("body")?,
+        };
+        lookup(expected.clone())
+            .await
+            .filter(|e| e.command == expected)
+            .map(|e| e.receipt)
+    } else {
+        None
+    };
+    finish_send(
+        pool,
+        id,
+        row.try_get("run_id")?,
+        row.try_get("step")?,
+        receipt,
+    )
+    .await
+}
+
+async fn finish_send(
+    pool: &MySqlPool,
+    id: u64,
+    run: u64,
+    step: Option<u64>,
+    receipt: Option<Vec<u8>>,
+) -> sqlx::Result<Dispatch> {
     let receipt = receipt.filter(|value| !value.is_empty() && value.len() <= 255);
     let (status, result) = if receipt.is_some() {
         ("accepted", Dispatch::Accepted)
@@ -124,7 +216,7 @@ where
     };
     let mut finish = pool.begin().await?;
     let updated = sqlx::query(
-        "UPDATE messenger_messages SET status=?, meta_mid=? WHERE id=? AND status='sending'",
+        "UPDATE messenger_messages SET status=?, meta_mid=? WHERE id=? AND status IN ('sending','reconcile') AND meta_mid IS NULL",
     )
     .bind(status)
     .bind(receipt.as_deref())
@@ -145,9 +237,17 @@ where
             Dispatch::Reconcile
         });
     }
+    if let Some(step) = step {
+        sqlx::query("UPDATE run_steps SET status=? WHERE id=? AND run_id=? AND status IN ('sending','reconcile')")
+            .bind(status).bind(step).bind(run).execute(finish.as_mut()).await?;
+    }
+    if result == Dispatch::Accepted {
+        sqlx::query("UPDATE runs SET status='running' WHERE id=? AND status='reconcile' AND NOT EXISTS (SELECT 1 FROM messenger_messages WHERE run_id=? AND status='reconcile') AND NOT EXISTS (SELECT 1 FROM run_steps WHERE run_id=? AND status='reconcile')")
+            .bind(run).bind(run).bind(run).execute(finish.as_mut()).await?;
+    }
     if result == Dispatch::Reconcile {
         sqlx::query("UPDATE runs SET status='reconcile' WHERE id=? AND status='running'")
-            .bind(draft.run)
+            .bind(run)
             .execute(finish.as_mut())
             .await?;
     }

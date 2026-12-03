@@ -100,3 +100,50 @@ fn preserves_exit_status_and_checks_cancellation_before_launch() {
             .success()
     );
 }
+
+#[test]
+fn cancelling_one_job_preserves_the_other_profile_lock() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let ready_a = a.path().join("ready");
+    let ready_b = b.path().join("ready");
+    let stop_b = std::sync::atomic::AtomicBool::new(false);
+    thread::scope(|scope| {
+        let first = scope.spawn(|| {
+            run_windows_job(fixture("parent", a.path()), Duration::from_secs(10), || {
+                ready_a.exists() && ready_b.exists()
+            })
+        });
+        let second = scope.spawn(|| {
+            run_windows_job(fixture("parent", b.path()), Duration::from_secs(10), || {
+                stop_b.load(std::sync::atomic::Ordering::Acquire)
+            })
+        });
+        assert_eq!(
+            first.join().unwrap().unwrap_err().kind(),
+            io::ErrorKind::Interrupted
+        );
+        // Job termination can release file handles just after the supervisor returns.
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        loop {
+            match fs::File::open(a.path().join("held")) {
+                Ok(_) => break,
+                Err(e) if e.raw_os_error() == Some(32) && std::time::Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(10))
+                }
+                Err(e) => panic!("cancelled job kept its profile: {e}"),
+            }
+        }
+        assert_eq!(
+            fs::File::open(b.path().join("held"))
+                .unwrap_err()
+                .raw_os_error(),
+            Some(32)
+        );
+        stop_b.store(true, std::sync::atomic::Ordering::Release);
+        assert_eq!(
+            second.join().unwrap().unwrap_err().kind(),
+            io::ErrorKind::Interrupted
+        );
+    });
+}

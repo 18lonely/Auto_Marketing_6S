@@ -1,0 +1,8 @@
+﻿[
+ {"page":"A","agent":"agent-A","id":"a12-v2","active":true,"sku":"SP-12","document":"Trà sen An Nhiên, hộp đỏ. Giá hiện hành đã được nhân viên sửa.","answer":"Trà sen SP-12 hộp đỏ giá 85.000 đồng."},
+ {"page":"A","agent":"agent-A","id":"a12-v1","active":false,"sku":"SP-12","document":"Trà sen An Nhiên hộp trắng giá cũ","answer":"Giá cũ 70.000 đồng."},
+ {"page":"A","agent":"agent-A","id":"a120-v1","active":true,"sku":"SP-120","document":"Trà nhài An Nhiên hộp vàng","answer":"Trà nhài SP-120 hộp vàng giá 92.000 đồng."},
+ {"page":"B","agent":"agent-B","id":"b12-v1","active":true,"sku":"SP-12","document":"Trà sen An Nhiên túi xanh","answer":"Trà sen SP-12 túi xanh giá 59.000 đồng."},
+ {"page":"A","agent":"agent-A","id":"withdrawn","active":false,"sku":"TRA-09","document":"Trà gừng nhãn tím","answer":"Trà gừng giá 64.000 đồng."},
+ {"page":"A","agent":"agent-old","id":"other-agent","active":true,"sku":"SP-12","document":"Trà sen An Nhiên","answer":"PRIVATE-CANARY-OLD-AGENT"}
+]

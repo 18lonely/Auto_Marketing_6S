@@ -98,6 +98,28 @@ async fn messenger_checks_live_state_and_sends_once() -> sqlx::Result<()> {
         .fetch_one(&pool)
         .await?;
     assert_eq!(consumed, 0);
+    use automarketing::messenger::inbox::{CustomerMessage, record_customer_message};
+    let stale = begin_draft(&pool, 1).await?.unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let event = || CustomerMessage {
+        page_id: 1,
+        recipient: b"recipient-A",
+        provider_mid: b"follow-up",
+        occurred_ms: now,
+        text: "updated question",
+    };
+    let (first, replay) = tokio::join!(
+        record_customer_message(&pool, event()),
+        record_customer_message(&pool, event())
+    );
+    assert_eq!(first?, replay?);
+    assert_eq!(
+        dispatch_reply(&pool, &stale, "reply", provider).await?,
+        Dispatch::Blocked
+    );
     let draft = begin_draft(&pool, 1).await?.unwrap();
     let (a, b) = tokio::join!(
         dispatch_reply(&pool, &draft, "reply", provider),
@@ -118,10 +140,10 @@ async fn messenger_checks_live_state_and_sends_once() -> sqlx::Result<()> {
     sqlx::raw_sql("
         INSERT INTO webhook_events(page_id,event_key,topic,payload,status) VALUES(1,'event-2','message','{}','processed');
         INSERT INTO runs(workflow_id,initiator_id,agent_id,revision_id,cli_version,model,trigger_kind,webhook_event_id,snapshot,status,tool_call_limit)
-            SELECT workflow_id,initiator_id,agent_id,revision_id,cli_version,model,trigger_kind,2,snapshot,'running',2 FROM runs WHERE id=1;
+            SELECT workflow_id,initiator_id,agent_id,revision_id,cli_version,model,trigger_kind,(SELECT id FROM webhook_events WHERE event_key='event-2'),snapshot,'running',2 FROM runs WHERE id=1;
         UPDATE messenger_conversations SET active_run_id=2 WHERE id=1;
         INSERT INTO messenger_messages(conversation_id,event_id,author,run_id,occurred_at,content,status)
-            VALUES(1,2,'customer',2,UTC_TIMESTAMP(6),'{}','received');").execute(&pool).await?;
+            VALUES(1,(SELECT id FROM webhook_events WHERE event_key='event-2'),'customer',2,UTC_TIMESTAMP(6),'{}','received');").execute(&pool).await?;
     let next = begin_draft(&pool, 2).await?.unwrap();
     let unknown = dispatch_reply(&pool, &next, "reply", |_| {
         calls.fetch_add(1, Ordering::SeqCst);
