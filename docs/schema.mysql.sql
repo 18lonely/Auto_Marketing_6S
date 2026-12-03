@@ -77,13 +77,14 @@ CREATE TABLE resource_grants (
     granted_by BIGINT UNSIGNED NOT NULL,
     page_id BIGINT UNSIGNED,
     profile_id BIGINT UNSIGNED,
-    permission ENUM('view','run','configure','approve','share') NOT NULL,
+    permission ENUM('view','run','configure','approve','share','reply','rate','test') NOT NULL,
     PRIMARY KEY (id),
     FOREIGN KEY (grantee_id) REFERENCES users (id),
     FOREIGN KEY (granted_by) REFERENCES users (id),
     FOREIGN KEY (page_id) REFERENCES pages (id),
     FOREIGN KEY (profile_id) REFERENCES profiles (id),
     CHECK ((page_id IS NULL) <> (profile_id IS NULL)),
+    CHECK (permission NOT IN ('reply','rate','test') OR page_id IS NOT NULL),
     UNIQUE (grantee_id, page_id, permission),
     UNIQUE (grantee_id, profile_id, permission)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
@@ -104,6 +105,9 @@ CREATE TABLE agents (
     owner_id BIGINT UNSIGNED NOT NULL,
     name VARCHAR(255) NOT NULL,
     root_dir VARCHAR(255) NOT NULL,
+    messenger_page_id BIGINT UNSIGNED,
+    FOREIGN KEY (messenger_page_id) REFERENCES pages (id),
+    UNIQUE (id, messenger_page_id),
     PRIMARY KEY (id),
     FOREIGN KEY (owner_id) REFERENCES users (id),
     UNIQUE (root_dir)
@@ -131,13 +135,14 @@ CREATE TABLE knowledge_sources (
     relative_path VARCHAR(255) NOT NULL,
     version_hash BINARY(32) NOT NULL,
     media_type VARCHAR(255) NOT NULL,
-    status ENUM('pending','indexing','ready','unavailable','error') NOT NULL,
+    status ENUM('pending','indexing','ready','unavailable','error','superseded') NOT NULL,
     index_ref VARCHAR(255),
     error_summary TEXT,
     updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
     FOREIGN KEY (agent_id) REFERENCES agents (id),
-    UNIQUE (agent_id, relative_path, version_hash)
+    UNIQUE (agent_id, relative_path, version_hash),
+    UNIQUE (id, agent_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
 
 CREATE TABLE workflows (
@@ -146,6 +151,8 @@ CREATE TABLE workflows (
     agent_id BIGINT UNSIGNED NOT NULL,
     name VARCHAR(255) NOT NULL,
     prompt TEXT NOT NULL,
+    action ENUM('post','reel','comment_reply','messenger_reply'),
+    UNIQUE (id, agent_id, page_id),
     page_id BIGINT UNSIGNED,
     profile_id BIGINT UNSIGNED,
     trigger_kind ENUM('manual','schedule','comment','message') NOT NULL,
@@ -321,9 +328,102 @@ CREATE TABLE profile_sessions (
     FOREIGN KEY (profile_id) REFERENCES profiles (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
 
+CREATE TABLE messenger_routes (
+    page_id BIGINT UNSIGNED PRIMARY KEY,
+    agent_id BIGINT UNSIGNED NOT NULL UNIQUE,
+    workflow_id BIGINT UNSIGNED NOT NULL UNIQUE,
+    version BIGINT UNSIGNED NOT NULL,
+    resume_after_seconds INT UNSIGNED,
+    zalo_bot_ref VARCHAR(255) NOT NULL UNIQUE,
+    zalo_group_ref VARCHAR(255) NOT NULL UNIQUE,
+    FOREIGN KEY (agent_id, page_id) REFERENCES agents (id, messenger_page_id),
+    FOREIGN KEY (workflow_id, agent_id, page_id) REFERENCES workflows (id, agent_id, page_id),
+    CHECK (resume_after_seconds > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
+
+CREATE TABLE messenger_conversations (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    page_id BIGINT UNSIGNED NOT NULL,
+    psid VARBINARY(255) NOT NULL,
+    mode ENUM('auto','handoff','manual') NOT NULL DEFAULT 'auto',
+    version BIGINT UNSIGNED NOT NULL DEFAULT 1,
+    active_run_id BIGINT UNSIGNED UNIQUE,
+    last_activity_at DATETIME(6),
+    resume_at DATETIME(6),
+    enabled_since DATETIME(6),
+    UNIQUE (page_id, psid),
+    FOREIGN KEY (page_id) REFERENCES pages (id),
+    FOREIGN KEY (active_run_id) REFERENCES runs (id),
+    CHECK (mode = 'handoff' OR resume_at IS NULL),
+    INDEX (mode, resume_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
+
+CREATE TABLE messenger_messages (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    conversation_id BIGINT UNSIGNED NOT NULL,
+    event_id BIGINT UNSIGNED UNIQUE,
+    request_key BINARY(16),
+    meta_mid VARBINARY(255),
+    author ENUM('customer','agent','staff','unknown') NOT NULL,
+    user_id BIGINT UNSIGNED,
+    run_id BIGINT UNSIGNED,
+    occurred_at DATETIME(6) NOT NULL,
+    content JSON NOT NULL,
+    status ENUM('received','queued','sending','accepted','delivered','read','failed','reconcile') NOT NULL,
+    UNIQUE (conversation_id, meta_mid),
+    UNIQUE (conversation_id, request_key),
+    FOREIGN KEY (conversation_id) REFERENCES messenger_conversations (id),
+    FOREIGN KEY (event_id) REFERENCES webhook_events (id),
+    FOREIGN KEY (user_id) REFERENCES users (id),
+    FOREIGN KEY (run_id) REFERENCES runs (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
+
+CREATE TABLE messenger_transitions (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    conversation_id BIGINT UNSIGNED NOT NULL,
+    version BIGINT UNSIGNED NOT NULL,
+    mode ENUM('auto','handoff','manual') NOT NULL,
+    user_id BIGINT UNSIGNED,
+    reason TEXT NOT NULL,
+    occurred_at DATETIME(6) NOT NULL,
+    UNIQUE (conversation_id, version),
+    FOREIGN KEY (conversation_id) REFERENCES messenger_conversations (id),
+    FOREIGN KEY (user_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
+
+CREATE TABLE messenger_reviews (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    message_id BIGINT UNSIGNED NOT NULL,
+    revision INT UNSIGNED NOT NULL,
+    reviewer_id BIGINT UNSIGNED NOT NULL,
+    agent_id BIGINT UNSIGNED NOT NULL,
+    agent_revision_id BIGINT UNSIGNED NOT NULL,
+    score TINYINT UNSIGNED NOT NULL,
+    comment TEXT NOT NULL,
+    case_snapshot JSON NOT NULL,
+    corrected_answer TEXT,
+    staff_message_id BIGINT UNSIGNED,
+    approved_answer TEXT,
+    approved_by BIGINT UNSIGNED,
+    approved_at DATETIME(6),
+    source_id BIGINT UNSIGNED UNIQUE,
+    UNIQUE (message_id, revision),
+    FOREIGN KEY (message_id) REFERENCES messenger_messages (id),
+    FOREIGN KEY (staff_message_id) REFERENCES messenger_messages (id),
+    FOREIGN KEY (reviewer_id) REFERENCES users (id),
+    FOREIGN KEY (agent_revision_id, agent_id) REFERENCES agent_revisions (id, agent_id),
+    FOREIGN KEY (approved_by) REFERENCES users (id),
+    FOREIGN KEY (source_id, agent_id) REFERENCES knowledge_sources (id, agent_id),
+    CHECK (score BETWEEN 1 AND 10),
+    CHECK ((approved_by IS NULL) = (approved_at IS NULL) AND
+           (approved_by IS NULL) = (approved_answer IS NULL) AND
+           (source_id IS NULL OR approved_by IS NOT NULL))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
+
 CREATE TABLE notification_outbox (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    approval_id BIGINT UNSIGNED NOT NULL,
+    approval_id BIGINT UNSIGNED,
+    transition_id BIGINT UNSIGNED,
     status ENUM('pending','sending','sent','failed') NOT NULL,
     message_ref VARCHAR(255) NOT NULL,
     attempts INT UNSIGNED NOT NULL DEFAULT 0,
@@ -334,6 +434,9 @@ CREATE TABLE notification_outbox (
     PRIMARY KEY (id),
     FOREIGN KEY (approval_id) REFERENCES approvals (id),
     UNIQUE (approval_id),
+    FOREIGN KEY (transition_id) REFERENCES messenger_transitions (id),
+    UNIQUE (transition_id),
+    CHECK ((approval_id IS NULL) <> (transition_id IS NULL)),
     INDEX (status, next_attempt_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
 

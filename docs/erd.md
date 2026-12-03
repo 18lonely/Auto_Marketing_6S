@@ -114,6 +114,7 @@ erDiagram
         bigint agent_id
         varchar name
         text prompt
+        enum action
         bigint page_id
         bigint profile_id
     }
@@ -241,8 +242,29 @@ erDiagram
     run_steps ||--o{ evidence : "step_id"
     run_steps ||--o{ approvals : "step_id"
     users ||--o{ approvals : "approver_id"
-    approvals ||--o| notification_outbox : "approval_id"
+    approvals o|--o| notification_outbox : "approval_id"
 ```
+
+## Hộp thư và ca học
+
+```mermaid
+erDiagram
+    pages o|--o{ agents : "messenger_page_id"
+    agents ||--o| messenger_routes : "agent_id, page_id"
+    workflows ||--o| messenger_routes : "workflow_id, agent_id, page_id"
+    pages ||--o{ messenger_conversations : "page_id"
+    runs o|--o| messenger_conversations : "active_run_id"
+    messenger_conversations ||--o{ messenger_messages : "conversation_id"
+    runs o|--o{ messenger_messages : "run_id"
+    messenger_conversations ||--o{ messenger_transitions : "conversation_id"
+    messenger_transitions o|--o| notification_outbox : "transition_id"
+    messenger_messages ||--o{ messenger_reviews : "message_id"
+    knowledge_sources o|--o| messenger_reviews : "source_id"
+```
+
+Mỗi Page có tối đa một tuyến trả lời hiện hành. Khi lưu tuyến, dịch vụ khóa agent, kiểm chủ sở hữu, trigger message và action messenger_reply; chỉ gán messenger_page_id lần đầu. Agent từng dùng vẫn thuộc Page gốc sau khi đổi tuyến. Khóa hội thoại tuần tự hóa tiếp nhận tin, gửi và chuyển trạng thái. Tin chưa được xử lý nằm trong lịch sử, có tác giả, giờ xảy ra và liên kết run khi đủ điều kiện. Cùng giao dịch bàn giao tạo transition cho thông báo web và một outbox Zalo duy nhất. Hai khóa ngoại tùy chọn ở outbox xác định duy nhất một nguồn là approval hoặc transition.
+
+Đánh giá tham chiếu tin gốc và phiên bản agent đã tạo câu trả lời. Server kiểm tin nhân viên cùng hội thoại, chủ Page và phiên bản ca dưới khóa trước khi lập nguồn. Mỗi phiên bản ca được duyệt có một nguồn ở đường dẫn ổn định theo ca/revision trong vùng agent. Lưu nguồn pending và source_id trong cùng giao dịch, tiếp tục lập chỉ mục theo trạng thái nguồn sau restart. Khi duyệt bản thay thế, đổi trạng thái nguồn cũ thành superseded để truy vấn chỉ lấy bản đang áp dụng.
 
 ## Quyết định mô hình hóa
 

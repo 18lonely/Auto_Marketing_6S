@@ -37,7 +37,7 @@ Phạm vi UC-03 đến UC-05 và phần điều phối tài nguyên của UC-11.
 
 - [ ] Hoàn thiện màn hình thêm và đổi token Page. Gắn kết quả Test với đúng token, chỉ thay token khi Page ID khớp, giữ lịch gắn với Page và đánh giá lại quyền hành động cùng trạng thái webhook khi đổi App.
 - [ ] Cho phép tạo profile từ web, lưu tham chiếu credential và thư mục Chrome riêng. Chốt với chủ dự án việc cho phép chuyển khóa TOTP dài hạn đến 2fa.live trước khi bật luồng OTP đó. Khi gặp yêu cầu xác minh bổ sung, dừng lượt và trả lỗi đã lọc.
-- [ ] Cấp và thu hồi riêng từng quyền `view`, `run`, `configure`, `approve`, `share` trên từng tài nguyên. Worker kiểm quyền khi nhận việc, trước mỗi bước và khi đang giữ phiên. Ghi giờ mở/đóng và chỉ trả lease profile sau khi xác nhận trình duyệt đã đóng.
+- [ ] Cấp và thu hồi riêng từng quyền `view`, `run`, `configure`, `approve`, `share` trên từng tài nguyên và `reply`, `rate`, `test` riêng trên Page. Worker kiểm quyền khi nhận việc, trước mỗi bước và khi đang giữ phiên. Ghi giờ mở/đóng và chỉ trả lease profile sau khi xác nhận trình duyệt đã đóng.
 
 **Nghiệm thu.** Hai thành viên chạy cùng profile được xếp hàng. Thu hồi quyền của người đang giữ làm đóng phiên, thu hồi quyền của người đang chờ làm chặn bước. Sau khi reboot, mở lại hai profile và đối chiếu đúng phiên của từng profile. Thử token hết hạn và token khác Page, kiểm tra cấu hình cũ vẫn dùng được nếu đổi token thất bại.
 
@@ -69,9 +69,12 @@ Phạm vi UC-13. Mở rộng từ bước đăng bài đã chạy được ở g
 Phạm vi UC-09, UC-10. Cả hai nguồn dùng lại cơ chế snapshot, hàng đợi và lịch sử của run thủ công.
 
 - [ ] Cho tạo, sửa, tạm dừng lịch theo múi giờ. Scheduler ghi run với khóa duy nhất theo lịch và thời điểm dự kiến. Chốt chính sách khi server bỏ lỡ nhiều mốc trước khi bật lịch thật. Phương án trong use case là chạy bù lần lượt.
-- [ ] Triển khai xác minh callback và kiểm chữ ký trên body gốc tại `/webhooks/meta`. Chỉ xác nhận sau khi lưu bền vững. Bật trigger sau khi nhận sự kiện thử đúng Page, App và chủ đề. Loại bản gửi lại, bỏ sự kiện do Page tự phản hồi, ghép sự kiện giao/đọc vào bằng chứng Messenger.
+- [ ] Triển khai xác minh callback và kiểm chữ ký trên body gốc tại `/webhooks/meta`. Chỉ xác nhận sau khi lưu bền vững. Bật trigger sau khi nhận sự kiện thử đúng Page, App và chủ đề. Loại bản gửi lại, lưu và phân loại tin đi, đối chiếu echo bot/nhân viên trước khi chặn kích hoạt trả lời, ghép sự kiện giao/đọc vào bằng chứng Messenger.
 
-**Nghiệm thu.** Hai scheduler cùng xử lý một mốc chỉ tạo một run. Tạm dừng lịch rồi kiểm tra mốc tiếp theo. Phát lại một webhook bình luận hoặc tin nhắn chỉ tạo một run cho mỗi workflow phù hợp. Trạng thái giao/đọc cập nhật bằng chứng của đúng tin nhắn.
+**Nghiệm thu.** Hai scheduler cùng xử lý một mốc chỉ tạo một run. Tạm dừng lịch rồi kiểm tra mốc tiếp theo. Workflow theo dõi nhận một run cho mỗi sự kiện. Tuyến trả lời gộp các tin trước mốc gửi theo hội thoại. Trạng thái giao/đọc cập nhật bằng chứng của đúng tin nhắn.
+
+- [ ] Triển khai UC-10D–H và K từ cấu hình Page, hộp thư, hàng đợi, gửi thủ công đến dừng, báo web/Zalo và bật lại sau restart. Kiểm thử trên hai Page với bot và nhóm riêng, bao gồm echo chưa rõ tác giả, hai worker, mất phản hồi sau gửi và callback muộn.
+- [ ] Triển khai UC-10I/J: điểm và nhận xét, bản sửa, tin nhân viên thực gửi, chủ Page duyệt đáp án mẫu, RAG cách ly từng agent và test không tác động hộp thư thật. Thử thu hồi từng quyền trước khi gửi, đánh giá hoặc chạy test.
 
 ## 8. Duyệt qua Zalo và tiếp tục đúng nội dung
 

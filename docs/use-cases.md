@@ -268,7 +268,7 @@ Bước 1 · Sai Page ID hoặc Test lỗi thì giữ tham chiếu token cũ và
 
 **Luồng chính**
 
-1. Chủ hoặc thành viên có share mở **Chia sẻ**, chọn người nhận và các quyền view, run, configure, approve, share cho đúng Page hoặc profile. Web kiểm tra quyền được phép cấp và lưu từng quyền vào resource_grants trong một giao dịch.
+1. Chủ hoặc thành viên có share mở **Chia sẻ**, chọn người nhận và các quyền view, run, configure, approve, share; riêng Page có thêm `reply` (trả lời), `rate` (đánh giá) và `test` (thử agent) cho đúng Page hoặc profile. Web kiểm tra quyền được phép cấp và lưu từng quyền vào resource_grants trong một giao dịch.
 2. UI người nhận đọc lại danh sách. Quyền chạy cho phép chọn tài nguyên trong task. Sửa và chia sẻ tiếp được kiểm tra độc lập. Quyền approve là điều kiện để được chọn làm người duyệt.
 
 **Luồng thay thế và ngoại lệ**
@@ -399,6 +399,8 @@ Bước 2 · Model ghi đè chỉ áp dụng cho lượt chạy khi adapter hỗ
 
 Bước 1 · Chặn đường dẫn thoát vùng agent. Bước 3 · Tệp lỗi có lý do riêng, thiếu model cục bộ thì giữ nguồn ở `unavailable`.
 
+Ca Messenger đã duyệt được tạo nguồn pending từ UC-10I và đi vào cùng bước lập chỉ mục. Revision ca, agent, trạng thái nguồn và đáp án mẫu đã duyệt xác định nội dung được phép truy vấn.
+
 **Tiêu chí nghiệm thu**
 
 | Cho trước | Khi | Thì |
@@ -445,7 +447,7 @@ Bước 1 · Nếu chưa xác minh model CLI suy luận tại máy, báo bước
 1. Giao diện hiển thị các lựa chọn theo quyền hiện hành, khả năng của CLI và khả năng của Page. Thành viên chọn agent, nhập prompt, chọn hành động và Page đích. Nếu có bước dùng trình duyệt, thành viên chọn thêm profile.
 2. Thành viên chọn cách kích hoạt (thủ công, theo lịch hoặc theo sự kiện) và chính sách thực hiện. Với từng nhánh cần duyệt, thành viên chỉ định người có quyền `approve` trên tài nguyên liên quan.
 3. Thành viên bấm **Lưu**. Giao diện gửi `POST /api/v1/workflows`. API kiểm tra quyền và tính hợp lệ của toàn bộ cấu hình tại thời điểm lưu.
-4. API lưu workflow cùng cấu hình kích hoạt tương ứng và trả `201 Created` kèm ID workflow. Với lịch và sự kiện, người đứng tên workflow là người khởi tạo lượt chạy. Hệ thống kiểm tra quyền của người này tại thời điểm thực hiện (UC 09–10).
+4. API lưu hành động vào `workflows.action` cùng cấu hình kích hoạt tương ứng và trả `201 Created` kèm ID workflow. Với lịch và sự kiện, người đứng tên workflow là người khởi tạo lượt chạy. Hệ thống kiểm tra quyền của người này tại thời điểm thực hiện (UC 09–10).
 
 **Ngoại lệ tại bước 3.** Nếu thành viên thiếu quyền trên tài nguyên đã chọn, API trả `403`. Nếu tổ hợp cấu hình không hợp lệ, API trả `422`. Trong cả hai trường hợp, giao diện chỉ rõ lựa chọn cần sửa và hệ thống không tạo workflow.
 
@@ -574,13 +576,13 @@ Bước 1 · Nếu DNS, TLS, token xác thực hoặc sự kiện thử chưa đ
 | Tác nhân và mục tiêu | Meta gửi sự kiện, web tiếp nhận và worker kích hoạt các workflow phù hợp. |
 | Tiền điều kiện | Đã cấu hình webhook và ánh xạ Page. |
 | Kích hoạt | Meta gửi batch đến `POST /webhooks/meta`. |
-| Hậu điều kiện thành công | Mỗi workflow phù hợp có một run cho sự kiện nguồn. |
+| Hậu điều kiện thành công | Mỗi workflow theo dõi có một run cho sự kiện nguồn. Tuyến trả lời Messenger gom tin theo UC-10E. |
 
 **Luồng chính**
 
 1. Người dùng Facebook bình luận hoặc gửi tin. Meta gửi callback. Web kiểm chữ ký trên body gốc, ánh xạ Page ID, tách từng sự kiện trong batch, rút khóa ổn định từ ID nguồn và loại sự kiện, lưu payload cần thiết sau lọc. Chỉ xác nhận nhận thành công khi đã lưu bền vững.
 2. Callback sai chữ ký bị từ chối. UNIQUE theo Page/event_key nhận diện bản gửi lại. Tin đi của Page không kích hoạt lượt trả lời. Worker đối chiếu với lệnh gửi đã ghi để cập nhật lịch sử và phát hiện tin nhân viên theo UC-10G.
-3. Worker khóa sự kiện pending, tìm workflow đang bật đúng Page và loại sự kiện đã xác minh. Ghi run cho từng workflow và đánh dấu processed trong cùng giao dịch. UNIQUE theo workflow/sự kiện cho phép nhiều workflow riêng cùng nhận một sự kiện. UI lịch sử dẫn từ run về nguồn.
+3. Worker khóa sự kiện pending, tìm workflow đang bật đúng Page và loại sự kiện đã xác minh. Trong cùng giao dịch, ghi run theo dõi theo khóa workflow/sự kiện, ghi tin và xếp việc trả lời theo UC-10E rồi đánh dấu processed. Tin đi và delivery/read chỉ cập nhật lịch sử, tác giả hoặc bằng chứng. UI lịch sử dẫn từ run về nguồn.
 
 **Luồng thay thế và ngoại lệ**
 
@@ -590,7 +592,7 @@ Bước 1 · Chữ ký sai bị từ chối trước khi kích hoạt. Bước 2
 
 | Cho trước | Khi | Thì |
 | --- | --- | --- |
-| Hai workflow đang bật cùng nhận một chủ đề | Meta gửi hai lần cùng một sự kiện hợp lệ | Mỗi workflow có đúng một run, cả hai run truy được về cùng sự kiện. |
+| Hai workflow theo dõi đang bật cùng nhận một chủ đề | Meta gửi hai lần cùng một sự kiện hợp lệ | Mỗi workflow có đúng một run, cả hai run truy được về cùng sự kiện. |
 
 ### UC-10C · Cập nhật trạng thái giao hoặc đọc tin
 
@@ -628,7 +630,7 @@ Bước 2 · Nếu định danh hoặc watermark chưa đủ để đối chiế
 **Luồng chính**
 
 1. Web hiển thị Page và các agent của chủ Page. Chủ Page chọn một agent và workflow trả lời. Mỗi agent Messenger chỉ phục vụ một Page. Khi lưu, server kiểm và ràng buộc việc gán agent với Page trong cùng giao dịch, kể cả khi hai Page chọn agent đồng thời. Mỗi lượt vẫn lấy Page, hội thoại và nguồn áp dụng theo UC-10E.
-2. Server kiểm người thao tác theo `pages.owner_id`, kiểm agent và workflow thuộc cấu hình đã chọn rồi lưu tuyến trả lời của Page. Khi đổi tuyến, worker thu hồi quyền gửi của bản nháp thuộc tuyến cũ.
+2. Server kiểm người thao tác theo `pages.owner_id`, kiểm agent và workflow thuộc cấu hình đã chọn rồi lưu tuyến trả lời của Page. Tăng phiên bản tuyến khi đổi và chặn bản nháp thuộc phiên bản cũ. Giữ liên kết Page gốc của agent đã dùng để ca học không đi sang Page khác. Chủ Page đặt khoảng chờ (giây dương hoặc tắt hẹn giờ), chọn bot/nhóm Zalo riêng và gửi báo thử để đối chiếu đúng nhóm.
 3. Các workflow theo dõi vẫn nhận sự kiện theo UC-10B. Worker chỉ cấp quyền gửi tự động cho workflow trả lời đã chọn.
 
 **Luồng thay thế và ngoại lệ**
@@ -655,9 +657,9 @@ Bước 2 · Từ chối yêu cầu đổi cấu hình từ tài khoản chỉ c
 **Luồng chính**
 
 1. Từ sự kiện đã xác thực, worker xác định hội thoại theo (Page ID, PSID của khách trên Page). Trong cùng giao dịch, ghi tin vào lịch sử theo khóa sự kiện và xếp việc nếu hội thoại đang bật.
-2. Worker cấp quyền gửi cho một lượt tại một thời điểm trong mỗi hội thoại. Nếu khách nhắn thêm khi đang soạn, cập nhật bản nháp theo các tin còn chờ.
+2. Worker khóa hàng hội thoại. Khi chưa có lượt đang giữ, tạo run từ sự kiện đầu, gán active_run_id và liên kết các tin đủ điều kiện với run. Tin tới trước bước sending được ghép vào cùng run. Ngay trước khi ghi sending, so lại các tin đã dùng soạn nháp dưới khóa và soạn lại nếu có tin mới. Tin tới sau mốc sending chờ lượt kế tiếp. Khi kết thúc, dưới cùng khóa, trả lượt cũ và xếp một lượt kế cho các tin còn chờ nếu hội thoại vẫn bật. Nếu kết quả gửi chưa rõ, giữ lượt ở reconcile để đối soát.
 3. Từ cấu hình phía server, lấy agent và revision theo UC-10D. Chỉ nạp lịch sử của hội thoại đang xử lý và nguồn RAG sẵn sàng của agent áp dụng cho Page đó. Ghi lại đoạn nguồn và phiên bản dùng cho câu trả lời.
-4. Ngay trước khi gửi, kiểm lại tuyến, phiên bản trạng thái hội thoại và mốc tin mới nhất. Lấy token của Page và PSID từ hội thoại, kiểm điều kiện gửi theo UC-13D rồi lưu kết quả.
+4. Ngay trước khi gửi, kiểm lại tuyến, phiên bản trạng thái, mốc tin mới nhất và mọi tin đi còn chưa rõ tác giả dưới khóa hội thoại. Lấy token của Page và PSID từ hội thoại, kiểm điều kiện gửi theo UC-13D rồi lưu kết quả.
 
 **Luồng thay thế và ngoại lệ**
 
@@ -669,6 +671,7 @@ Bước 1 · Webhook trùng không tạo thêm tin hay việc trả lời. Hội
 | --- | --- | --- |
 | Hai Page có chính sách giá khác nhau | Khách hỏi giá trên Page A | Worker dùng nguồn áp dụng cho A, gửi bằng token A tới PSID trên A và lưu nguồn đã dùng. |
 | Worker đang soạn cho khách | Khách bổ sung một tin và webhook chuyển trùng tin đó | Lịch sử ghi tin bổ sung một lần. Lượt gửi bao quát cả hai tin. |
+| Hai worker nhận hai tin của cùng khách và một webhook phát lại trước bước sending | Worker đồng thời xử lý | Có hai tin vào, một run được quyền gửi và một lệnh gửi bao quát cả hai. Sau restart các tin vẫn truy được về cùng run. |
 
 ### UC-10F · Theo dõi tiến độ và lịch sử khách hàng
 
@@ -707,9 +710,9 @@ Bước 3 · Khi chưa ghép được callback giao/đọc với tin, hiển th�
 
 **Luồng chính**
 
-1. Khi chủ Page bấm tắt, server kiểm `pages.owner_id`. Khi gửi qua AutoMarketing, server kiểm người gửi là chủ Page hoặc người được cấp quyền trả lời trên Page đó, rồi ghi tác giả và dừng bot trong cùng bước nhận lệnh gửi. Với Meta Business Suite, dừng ngay khi nhận diện được tin do nhân viên gửi. Đối chiếu tin đi với lệnh của bot và lệnh của nhân viên đã ghi để tránh nhầm tác giả hoặc bàn giao hai lần. Khóa đúng hội thoại và kiểm phiên bản.
+1. Khi chủ Page bấm tắt, server kiểm `pages.owner_id`. Khi gửi qua AutoMarketing, server kiểm người gửi là chủ Page hoặc người được cấp quyền trả lời trên Page đó, rồi ghi tác giả và dừng bot trong cùng bước nhận lệnh gửi. Với Meta Business Suite, dừng ngay khi nhận diện được tin do nhân viên gửi. Đối chiếu message ID và lệnh gửi đã ghi. Khi chưa phân biệt được nhân viên với echo của bot, lưu tác giả unknown, giữ việc gửi tự động để đối soát. Khi xác định được nhân viên thì bàn giao. Khi khớp echo bot, cập nhật tin đã gửi rồi xét lại việc đang chờ. Khóa đúng hội thoại và kiểm phiên bản.
 2. Trong cùng giao dịch, ghi trạng thái dừng và phiên bản mới, lý do, người hoặc quy tắc kích hoạt, thông báo web và yêu cầu gửi Zalo. Bản nháp chưa được quyền gửi mất hiệu lực. Việc bàn giao diễn ra im lặng phía khách.
-3. Worker lấy bot Zalo riêng theo Page của hội thoại và gửi báo cáo vào nhóm Zalo riêng của Page đó. Báo cáo nêu nhu cầu của khách và vấn đề khách đang gặp dựa trên hội thoại. Nếu khách chưa nêu rõ, ghi “chưa rõ”. Các trường bổ sung chờ xác nhận. Web hiển thị thông báo dẫn tới đúng hội thoại sau khi đăng nhập và kiểm quyền. Mỗi đợt bàn giao có một thông báo logic cho mỗi kênh.
+3. Worker lấy bot Zalo riêng theo Page của hội thoại và gửi báo cáo vào nhóm Zalo riêng của Page đó. Báo cáo nêu nhu cầu của khách và vấn đề khách đang gặp dựa trên hội thoại. Nếu khách chưa nêu rõ, ghi “chưa rõ”. Các trường bổ sung chờ xác nhận. Outbox chụp tham chiếu bot và nhóm của đợt bàn giao để lần thử lại vẫn tới đúng đích. Web hiển thị thông báo dẫn tới đúng hội thoại sau khi đăng nhập và kiểm quyền. Mỗi đợt bàn giao có một thông báo logic cho mỗi kênh.
 4. Web tiếp tục ghi nhận tin đến. Lệnh Messenger đã phát đi trước khi dừng được theo dõi đến khi có kết quả.
 
 **Luồng thay thế và ngoại lệ**
@@ -738,7 +741,7 @@ Bước 1 · Từ chối yêu cầu tắt thủ công từ người không sở 
 **Luồng chính**
 
 1. Khi bật thủ công, server xác định Page từ hội thoại và kiểm người thao tác là chủ hiện tại. Khi bật theo thời gian, worker kiểm cấu hình của đúng Page và hạn của đợt dừng hiện tại. Với đợt dừng có hẹn giờ, mỗi tin mới của khách hoặc tin nhân viên trực tiếp gửi qua AutoMarketing hay Meta Business Suite trong lúc dừng đặt lại hạn bằng thời điểm tin mới nhất cộng khoảng chờ của Page. Webhook trùng không gia hạn. Khi chủ Page chủ động bấm tắt, hủy hẹn giờ và chỉ cho bật lại thủ công, kể cả khi khách hoặc nhân viên nhắn thêm. Khóa hội thoại và kiểm phiên bản để bỏ qua tác vụ hẹn giờ cũ.
-2. Ghi trạng thái bật, phiên bản mới, người thao tác hoặc lịch tự động và thời điểm bật lại. Bản nháp cũ tiếp tục mất hiệu lực.
+2. Scheduler quét hội thoại handoff đến hạn cả sau restart. Dưới khóa, xử lý sự kiện đã nhận còn chờ của hội thoại, so lại mode, phiên bản và hạn. Giữ mốc hoạt động lớn nhất theo giờ xảy ra để callback muộn không rút ngắn hạn. Tin có thời điểm trước mốc bật thực tế chỉ cập nhật lịch sử. Khi thiếu thứ tự tin cậy, giữ để đối soát. Ghi trạng thái bật, phiên bản mới, người thao tác hoặc lịch tự động và thời điểm bật lại. Bản nháp cũ tiếp tục mất hiệu lực.
 3. Nếu Page không đặt thời gian bật lại, hội thoại tiếp tục dừng đến khi chủ Page bật thủ công. Sau khi bật lại bằng một trong hai cách, worker đợi tin mới tiếp theo của khách. Tin trong thời gian dừng chỉ nằm trong lịch sử.
 
 **Luồng thay thế và ngoại lệ**
@@ -753,6 +756,7 @@ Bước 1 · Từ chối tài khoản chỉ có quyền configure. Nếu trạng
 | Người có grant configure mở được hộp thư | Gọi trực tiếp API bật lại | Server từ chối và hội thoại vẫn dừng. |
 | Khoảng chờ 2 giờ, đợt dừng có hạn 11:00 | Khách nhắn lúc 10:30 rồi nhân viên trả lời lúc 11:15 | Hạn lần lượt chuyển thành 12:30 và 13:15. Cả hai tác vụ cũ lúc 11:00 và 12:30 đều không bật bot. |
 | Có tin đến trong thời gian dừng | Đến hạn mới nhất của hội thoại | Bot không chủ động gửi. Khi khách nhắn tiếp, tin mới đủ điều kiện xếp hàng. |
+| Sau restart đã qua hạn cũ nhưng còn callback nhân viên đang chờ | Callback làm dời hạn về sau | Hội thoại tiếp tục dừng tới hạn mới. Replay callback cũ không rút ngắn hạn. |
 
 ### UC-10I · Đánh giá câu trả lời và lưu ca vào RAG
 
@@ -767,7 +771,7 @@ Bước 1 · Từ chối tài khoản chỉ có quyền configure. Nếu trạng
 
 1. Từ lịch sử UC-10F, chủ Page hoặc người có quyền đánh giá trên Page xem câu trả lời, chấm từ 1 đến 10 điểm và viết nhận xét. Server kiểm quyền và khoảng điểm khi lưu.
 2. Lưu toàn bộ ca gồm hội thoại, thông tin khách, câu trả lời gốc, nguồn, Page, agent, phiên bản, điểm, nhận xét và tác giả. Với câu đúng, ghi nhận đánh giá tốt. Với câu sai, người dùng nhập bản sửa và liên kết tin nhân viên thực tế đã gửi từ lịch sử. Giữ nguyên cả ba nội dung để chủ Page đối chiếu.
-3. Chỉ chủ Page của ca được duyệt nội dung dùng làm mẫu. Server kiểm `pages.owner_id` và ghi người duyệt, thời điểm, phiên bản nội dung. Khi chủ Page duyệt, worker lập chỉ mục ca đã duyệt một lần theo phiên bản vào RAG của đúng agent trên Page đó (UC-07A). Yêu cầu gửi lại cho cùng ca và phiên bản dùng lại kết quả đã có. Chỉ agent của Page này được tra ca theo UC-07B và UC-10E, lưu nguồn đã dùng để người đánh giá kiểm lại.
+3. Chỉ chủ Page của ca được duyệt nội dung dùng làm mẫu. Server kiểm `pages.owner_id` và ghi người duyệt, thời điểm, phiên bản nội dung. Khi chủ Page duyệt, worker lập chỉ mục ca đã duyệt một lần theo phiên bản vào RAG của đúng agent trên Page đó (dùng chung bước lập chỉ mục cục bộ của UC-07A). Với câu đúng, chủ Page duyệt câu gốc. Với câu sai, chủ Page chọn bản sửa hoặc tin nhân viên thực gửi làm đáp án. Giữ toàn bộ ca trong lịch sử; chỉ lập chỉ mục ngữ cảnh và đáp án được duyệt. Yêu cầu gửi lại cho cùng ca và phiên bản dùng lại kết quả đã có. Chỉ agent của Page này được tra ca theo UC-07B và UC-10E, lưu nguồn đã dùng để người đánh giá kiểm lại.
 
 **Luồng thay thế và ngoại lệ**
 
@@ -781,6 +785,8 @@ Bước 2 · Nếu nhân viên chưa gửi câu trả lời thực tế, giữ c
 | Người có quyền đánh giá sửa câu sai | Chủ Page mở ca trước khi duyệt | Thấy toàn bộ hội thoại, câu gốc, bản sửa, tin thực tế, điểm và nhận xét. Ca chưa xuất hiện trong truy vấn RAG. |
 | Ca trên Page A được duyệt, yêu cầu lập chỉ mục được gửi hai lần | Agent A và agent B trên Page khác tra cứu | Agent A có một bản cho phiên bản ca đã duyệt. Agent B không truy xuất được ca đó. |
 | Ca đã được phép dùng và lập chỉ mục thành công | Lượt sau dùng ca làm nguồn | Lịch sử lượt mới dẫn được về ca đã học. |
+
+**Cần chốt.** Thang 1–10 đã xác định. Cách mở trường sửa câu sai (đánh dấu thủ công hay theo ngưỡng điểm) còn mở.
 
 ### UC-10J · Test câu trả lời của agent trên một Page
 
@@ -808,6 +814,32 @@ Bước 2 · Nếu nguồn hoặc skill cần dùng chưa sẵn sàng, hiển th
 | Tài khoản chỉ được cấp quyền test trên Page A | Gọi trực tiếp chức năng test của Page B | Server từ chối trước khi chạy agent hoặc đọc RAG. |
 | Hai Page có agent và nguồn riêng | Chạy cùng câu hỏi trên từng Page | Mỗi kết quả hiển thị đúng Page, revision và nguồn áp dụng cho Page đó. |
 | Skill hướng dẫn bàn giao với đầu vào mẫu | Người dùng chạy test | Web hiện lý do bàn giao. Không có tin Messenger, thông báo Zalo hoặc thay đổi trong hộp thư thật. |
+
+### UC-10K · Nhân viên gửi tin từ hộp thư AutoMarketing
+
+| Mục | Đặc tả |
+| --- | --- |
+| Tác nhân và mục tiêu | Chủ Page hoặc người có quyền reply gửi tin cho khách. |
+| Tiền điều kiện | Người gửi đăng nhập và có quyền trên đúng Page. |
+| Kích hoạt | Người dùng soạn tin trong hội thoại và bấm **Gửi**. |
+| Hậu điều kiện thành công | Lịch sử ghi tác giả, tin đi và kết quả Meta. Bot dừng cho đúng khách. |
+
+**Luồng chính**
+
+1. Server kiểm quyền, hội thoại và điều kiện gửi rồi khóa hội thoại. Với khóa yêu cầu mới, ghi lệnh gửi của nhân viên và bàn giao theo UC-10G trong cùng giao dịch. Nếu đã dừng, giữ loại dừng và đợt báo hiện hành.
+2. Worker kiểm lại quyền và điều kiện gửi, ghi sending, gửi tới PSID bằng token đúng Page rồi lưu message ID. Khi có echo hoặc callback, cập nhật cùng bản tin. Tin gửi được xác nhận làm mới mốc hoạt động của đợt dừng có hẹn giờ.
+3. Web hiển thị trạng thái tin. Nếu Meta từ chối, đánh dấu failed và hiển thị lý do. Khi kết quả chưa rõ, chuyển reconcile theo UC-15B. Cả hai trường hợp giữ trạng thái tiếp quản đã ghi.
+
+**Luồng thay thế và ngoại lệ**
+
+Bước 1 · Lỗi kiểm quyền hoặc điều kiện trước khi nhận lệnh thì trả lỗi ngay. Gửi lại cùng khóa và nội dung trả lệnh cũ. Dùng lại khóa với nội dung khác trả xung đột.
+
+**Tiêu chí nghiệm thu**
+
+| Cho trước | Khi | Thì |
+| --- | --- | --- |
+| Đã ghi lệnh và bàn giao | Meta từ chối gửi | Web hiện lỗi, bot vẫn dừng, người trực biết khách chưa nhận câu trả lời. |
+| Mất phản hồi sau khi gửi | Web gửi lại khóa cũ rồi nhận echo khớp | Một bản tin, một đợt bàn giao và một kết quả gửi. |
 
 ## 11 · Nhận lượt, lập kế hoạch, phát tiến độ và hủy
 
@@ -1060,7 +1092,7 @@ Bước 1 · API từ chối người thiếu quyền admin hoặc giá trị kh
 **Luồng chính**
 
 1. Khi khởi động lại, worker đọc lease hết hạn, generation, thông tin tiến trình và bước cuối. Đối chiếu tiến trình CLI/browser cùng workspace trước khi giải phóng tài nguyên. Tiến trình cũ phải được dừng hoặc xác nhận đã kết thúc trước khi cấp lease mới.
-2. Bước chưa gửi và có thể chạy lại an toàn được xếp lại. Approval pending tiếp tục với snapshot và hạn cũ. Outbox hết hạn giữ việc có thể gửi lại thông báo trong hạn. Mọi bản thông báo cùng trỏ tới một quyết định dùng một lần.
+2. Bước chưa gửi và có thể chạy lại an toàn được xếp lại. Approval pending tiếp tục với snapshot và hạn cũ. Outbox duyệt hết hạn giữ việc có thể gửi lại thông báo trong hạn, cùng trỏ tới một quyết định dùng một lần. Outbox bàn giao phục hồi độc lập theo đợt và đích đã lưu. Khi phục hồi hội thoại, đối soát run đang giữ quyền gửi và các tin sending trước khi nhận lượt mới; scheduler xử lý hạn bật theo UC-10H.
 
 **Luồng thay thế và ngoại lệ**
 

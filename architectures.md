@@ -37,7 +37,7 @@ Scheduler và worker dùng chung module nghiệp vụ và MySQL. Meta gửi call
 | Giao diện ReactJS | Hiển thị Profiles, Fanpages, Agents, Workflows, Lịch, Lịch sử, duyệt và Settings. Gửi form qua Fetch và cập nhật tiến độ bằng EventSource. |
 | Web Rust | Phục vụ bản build React, xác thực phiên, kiểm tra CSRF và quyền theo tài nguyên. API gửi sự kiện tiến độ qua SSE, hỗ trợ nối lại từ số thứ tự cuối. |
 | Scheduler và worker Rust | Dùng chung mã nguồn với web, chạy tiến trình riêng để khởi động lại độc lập. Scheduler tạo lượt chạy trong MySQL. Worker nhận việc, áp giới hạn đồng thời và khởi chạy CLI thích hợp. |
-| Tích hợp Meta | Giữ token phía server. Nhận webhook HTTPS qua domain hiện có của dự án, kiểm tra chữ ký, lưu sự kiện và loại bản gửi lại trước khi tạo task. Bỏ qua phản hồi do chính Page tạo để tránh vòng lặp. |
+| Tích hợp Meta | Giữ token phía server. Nhận webhook HTTPS qua domain hiện có của dự án, kiểm tra chữ ký, lưu sự kiện và loại bản gửi lại trước khi tạo task. Lưu cả tin đi, đối chiếu echo với lệnh gửi rồi phân loại nhân viên, bot hoặc chưa rõ. Chỉ tin đến của khách được kích hoạt tuyến trả lời. |
 | Tích hợp trình duyệt | Webapp cấp ID riêng khi tạo profile. Worker giữ khóa độc quyền và chỉ mở profile trên server theo yêu cầu của bước agent đã được cấp quyền. README của dự án công bố hỗ trợ Windows và mô tả cơ chế dọn profile tạm. Biến STEALTH_BROWSER_MCP_DATA_DIR dành cho dữ liệu đầu ra của MCP. Cần kiểm tra bản cài có thể gắn lại đúng thư mục dữ liệu Chrome bền vững sau khi đóng và khởi động lại. [stealth-browser-mcp](https://github.com/vibheksoni/stealth-browser-mcp) |
 | Tích hợp Zalo | Gửi thông báo kèm mã lượt chạy, nội dung chờ duyệt và hạn xử lý. Dùng sendMessage của Zalo Bot Platform để gửi tới chat đã liên kết với người duyệt. Tin nhắn chứa liên kết tạm thời đến đúng yêu cầu duyệt trên webapp. [Zalo Bot Platform](https://bot.zaloplatforms.com/docs/apis/sendMessage/) |
 
@@ -51,13 +51,23 @@ Profile cá nhân dùng UID, mật khẩu và khóa TOTP dài hạn. Khi đăng 
 
 ### Agent và quyền thực thi
 
-Lưu thư mục theo ID nội bộ của thành viên và agent, ví dụ `agents/<user-id>/<agent-id>/` chứa cấu hình, skill, khai báo tool/MCP và dữ liệu RAG. Mỗi lượt chạy có thư mục làm việc riêng, ghi phiên bản cấu hình và tài liệu đã dùng. Khi truy xuất RAG, giới hạn phạm vi theo agent. Nguồn duy nhất là dữ liệu thành viên upload, gồm tệp văn bản, ảnh hoặc tập hợp tệp trong thư mục tải lên. Worker Rust ghi nguồn vào vùng riêng của agent, chuyển việc lập chỉ mục cho tiến trình Python chạy RAG-Anything và lưu trạng thái từng tệp trong MySQL. Đề xuất cấp thư mục chỉ mục riêng cho từng agent. Với ảnh, trích chữ và tạo mô tả nội dung thị giác để tìm được cả mã sản phẩm in trên nhãn và đặc điểm như bao bì màu đỏ. Kết quả trả về kèm tệp nguồn. Cần kiểm thử với model thị giác và embedding được chọn. [RAG-Anything](https://github.com/HKUDS/RAG-Anything)
+Lưu thư mục theo ID nội bộ của thành viên và agent, ví dụ `agents/<user-id>/<agent-id>/` chứa cấu hình, skill, khai báo tool/MCP và dữ liệu RAG. Mỗi lượt chạy có thư mục làm việc riêng, ghi phiên bản cấu hình và tài liệu đã dùng. Khi truy xuất RAG, giới hạn phạm vi theo agent. Nguồn gồm tệp thành viên upload và ca Messenger được chủ Page duyệt theo UC-10I. Ca học giữ ngữ cảnh và đáp án đã duyệt, có liên kết về toàn bộ ca gốc. Worker Rust ghi nguồn vào vùng riêng của agent, chuyển việc lập chỉ mục cho tiến trình Python chạy RAG-Anything và lưu trạng thái từng tệp trong MySQL. Đề xuất cấp thư mục chỉ mục riêng cho từng agent. Với ảnh, trích chữ và tạo mô tả nội dung thị giác để tìm được cả mã sản phẩm in trên nhãn và đặc điểm như bao bì màu đỏ. Kết quả trả về kèm tệp nguồn. Cần kiểm thử với model thị giác và embedding được chọn. [RAG-Anything](https://github.com/HKUDS/RAG-Anything)
 
 Toàn bộ quá trình xử lý RAG diễn ra trên Windows Server, gồm trích xuất, OCR, mô tả ảnh, tạo embedding, lập chỉ mục và truy vấn. Có thể tái sử dụng CLI đã cài khi cấu hình suy luận của CLI xử lý dữ liệu ngay trên máy. Worker chỉ chuyển tệp, truy vấn và đoạn trích RAG cho tiến trình đáp ứng điều kiện này. Nếu thiếu model cục bộ phù hợp, hiển thị bước chưa khả dụng và giữ nguyên dữ liệu để xử lý lại sau.
 
 Các thành viên dùng chung tài khoản đã đăng nhập của từng CLI trên server. Mỗi agent lưu model và mức suy luận mặc định. Người chạy được ghi đè model cho riêng lượt chạy. Ghi model và mức suy luận thực tế vào lịch sử. Mỗi bộ tích hợp Antigravity CLI, Codex CLI hoặc Claude CLI khai báo các khả năng đã kiểm tra trên máy đích, gồm chạy tự động, chọn model, nhận tiến độ, hủy và truyền cấu hình. Giao diện chỉ hiển thị tùy chọn bản CLI đó hỗ trợ. Khi CLI chỉ có đầu ra văn bản, worker vẫn phát các mốc bắt đầu, hoạt động công cụ, lỗi và kết thúc. Kiểm tra phiên bản và chạy thử trước khi bật từng CLI.
 
 Agent gửi yêu cầu hành động cho worker. Worker kiểm tra quyền của người khởi tạo trên đúng tài nguyên và quyết định duyệt ngay trước tác động ra ngoài. Dùng quyền Windows và môi trường tiến trình giới hạn theo người dùng/agent để ngăn tool hoặc MCP đọc thư mục agent khác. Bí mật do dịch vụ tích hợp quản lý, chỉ lưu tham chiếu trong cấu hình. Thành viên được tự cài và chạy skill, tool, MCP và chương trình trong vùng thực thi được cấp. Chạy mã thành viên bằng quyền Windows thông thường trong vùng được cấp. Tách tiến trình chạy mã thành viên khỏi dịch vụ giữ token Page, thông tin đăng nhập CLI và kết nối MySQL. Kiểm chứng khả năng tách tiến trình công cụ với từng CLI dùng chung tài khoản trước khi bật cho nhiều người.
+
+### Hộp thư Messenger theo Page
+
+Chủ Page gắn một workflow trả lời và một agent riêng cho Page. Agent từng phục vụ Page giữ liên kết với Page gốc suốt vòng đời dữ liệu học. Chủ Page chọn bot Zalo và nhóm riêng, thử gửi để đối chiếu đích và đặt khoảng chờ bật lại. Thành viên được cấp riêng quyền trả lời, đánh giá và test. Đổi tuyến, bật/tắt thủ công và duyệt ca học kiểm trực tiếp chủ sở hữu.
+
+Webhook lưu bền vững rồi worker xử lý theo khóa (Page ID, PSID). MySQL lưu hội thoại, tin và tác giả, run đang giữ quyền gửi, phiên bản trạng thái và mốc bật lại. Trong giao dịch xử lý sự kiện, các workflow theo dõi có thể nhận run riêng. Tuyến trả lời gom tin trước mốc gửi vào một run và kiểm lại đầu vào ngay trước khi gửi. Khi chưa xác định tác giả tin đi hoặc kết quả gửi, giữ việc gửi để đối soát.
+
+Nhân viên trả lời qua hộp thư hoặc Meta Business Suite thì bàn giao im lặng, ghi lịch sử, thông báo trên web và yêu cầu bot Zalo của Page báo nhu cầu, vấn đề vào nhóm riêng. Ghi bàn giao và outbox trong cùng giao dịch. Đây là đợt tiếp quản hội thoại; luồng duyệt hành động tiếp tục dùng chat của người duyệt. Scheduler phục hồi các hạn theo UC-10H. Tin mới từ khách hoặc nhân viên đặt lại giờ cho đợt có hẹn. Dừng thủ công chỉ kết thúc khi chủ Page bật lại. Mỗi lần bật chỉ nhận tin khách mới.
+
+Trong hộp thư, người có quyền đánh giá chấm 1–10 điểm, nhận xét và lưu toàn bộ ca. Chủ Page chọn đáp án mẫu trước khi đưa phiên bản ca vào RAG của đúng agent. Màn hình test dùng ngữ cảnh mẫu và cùng revision, RAG, skill như tuyến thật. Worker test dùng bộ công cụ chỉ đọc, không giữ credential gửi tin, không ghi vào hộp thư hoặc hàng đợi bàn giao.
 
 ### Lịch, phê duyệt và khôi phục
 
@@ -76,6 +86,7 @@ Agent gửi yêu cầu hành động cho worker. Worker kiểm tra quyền của
 | workflows, schedules, runs, run_steps | Prompt, trigger, lịch/múi giờ, cấu hình tại lúc chạy, người chạy, bước đang thực hiện, khóa chống trùng |
 | run_events, evidence, approvals | Tiến độ theo thứ tự, kết quả bên ngoài hoặc đường dẫn nội bộ được kiểm soát quyền, người duyệt, nội dung duyệt, hạn và quyết định |
 | settings, worker_leases, webhook_events, notification_outbox | Giới hạn đồng thời, quyền giữ tài nguyên có thời hạn, sự kiện đến và thông báo chờ gửi |
+| messenger_routes, messenger_conversations, messenger_messages, messenger_transitions, messenger_reviews | Tuyến trả lời, hàng đợi theo hội thoại, lịch sử bàn giao, hạn bật lại và ca học liên kết với nguồn RAG |
 
 ## Ví dụ workflow có sử dụng profile
 
@@ -99,3 +110,6 @@ Người dùng yêu cầu agent dùng profile A đọc bản mô tả sản ph�
 - Tải ảnh mẫu có chữ và bao bì màu đỏ, tìm bằng hai truy vấn độc lập và đối chiếu tệp nguồn. Lặp lại truy vấn bằng agent khác để kiểm tra cách ly dữ liệu.
 - Trên domain hiện có, kiểm tra DNS, TLS, xác thực callback và nhận sự kiện Meta thử cho đúng Page. Gửi thư mời thử qua Gmail SMTP. Kiểm tra liên kết duyệt qua Zalo khi xem trước, khi mở sai tài khoản, khi hết hạn và khi xác nhận lần hai.
 - Chạy luồng RAG với kết nối ra Internet bị chặn cho các tiến trình xử lý RAG. Kiểm tra cả lập chỉ mục và truy vấn bằng chữ hoặc nội dung ảnh với model đã có sẵn trên máy.
+- Nghiệm thu UC-10D–K trên hai Page: hai worker nhận tin trùng, nhân viên chen vào khi bot đang soạn, lỗi gửi chưa rõ, bàn giao đúng bot/nhóm, restart giữa thời gian dừng, RAG chỉ trả ca đã duyệt của Page và test không phát sinh tác động thật.
+
+**Quyết định nghiệp vụ còn mở.** Đối chiếu UC-03C về việc chuyển khóa TOTP, UC-09B về chạy bù nhiều mốc, UC-12B về trạng thái cuối khi từ chối nhánh bắt buộc và UC-10I về cách mở trường sửa câu sai. Các phương án đề xuất tại những mục này cần được chủ dự án chốt.

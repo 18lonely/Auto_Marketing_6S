@@ -53,6 +53,22 @@ Sau đăng nhập và khi tải lại trang cần xác thực, React gọi `GET 
 | 11–13 · Điều khiển lượt chạy | `GET /runs/{id}/events`, `POST /runs/{id}/cancellations`, `GET /approvals/{id}`, `POST /approvals/{id}/decisions` | Yêu cầu hủy hợp lệ trả `202 Accepted`. Client đọc lại run để biết khi nào worker đã dọn xong. Worker gọi API ngoài cho bước hành động Page. |
 | 14–15 · Theo dõi và quản trị | `GET /runs`, `GET /runs/{id}`, `GET /runs/{id}/evidence/{evidence_id}`, `GET /settings`, `PATCH /settings` | Thành viên xem lịch sử và bằng chứng theo quyền. Admin chỉnh giới hạn đồng thời và hạn duyệt. Worker ghi tiến độ phục hồi vào cùng run. |
 
+## Hộp thư, ca học và test Messenger
+
+Các đường dẫn dưới đây dùng tiền tố `/api/v1/pages/{page_id}`. Server tra tài nguyên con theo Page của URL, lấy PSID và agent từ bản ghi phía server. Kiểm quyền khi ghi, đọc lại kết quả và trước khi gửi. UC-05 dùng thêm ba grant cấp độc lập trên Page: `reply`, `rate`, `test`.
+
+| Thao tác | Yêu cầu và kết quả | Quyền |
+| --- | --- | --- |
+| Cấu hình Messenger | `GET/PUT /messenger/settings` đọc/lưu agent, workflow, phiên bản, khoảng chờ theo giây (null để tắt hẹn), tham chiếu bot và nhóm. `POST /messenger/zalo-tests` gửi báo thử vào đích cấu hình. Khi đọc chỉ trả định danh hiển thị và trạng thái. | Chủ Page |
+| Hộp thư, thông báo web | `GET /conversations` có lọc trạng thái, `GET /conversations/{id}` trả phiên bản, tin, lịch sử chuyển trạng thái và kết quả gửi. `GET /handoffs` đọc thông báo bàn giao theo con trỏ. | view hoặc chủ Page |
+| Nhân viên trả lời | `POST /conversations/{id}/messages` nhận nội dung và Idempotency-Key, trả 202 cùng ID tin. Cùng khóa/nội dung trả cùng tin sau kiểm quyền. Lịch sử cho biết accepted, failed hoặc reconcile. | reply hoặc chủ Page |
+| Bật/tắt thủ công | `PUT /conversations/{id}/automation` nhận trạng thái đích và phiên bản dự kiến, trả trạng thái đã ghi. Tab dùng phiên bản cũ nhận 409. | Chủ Page |
+| Đánh giá | `POST /conversations/{id}/reviews` nhận ID câu trả lời, điểm, nhận xét, bản sửa và ID tin thực tế khi áp dụng. Trả ID và revision. Server kiểm tác giả và đối chiếu hội thoại của các tin. | rate hoặc chủ Page |
+| Bổ sung và duyệt | `PUT /reviews/{id}` lưu phiên bản bổ sung theo revision dự kiến. `POST /reviews/{id}/approvals` chốt revision và nội dung mẫu, trả trạng thái nguồn. Gửi lại cùng quyết định trả kết quả cũ. Revision lỗi thời trả 409. | rate khi bổ sung, chủ Page khi duyệt |
+| Test agent | `POST /messenger/tests` nhận câu hỏi và ngữ cảnh mẫu, trả kết quả thử, quyết định, nguồn và revision. Worker thực hiện với quyền test trên Page, cô lập tác động theo UC-10J. | test hoặc chủ Page |
+
+Khi lưu workflow bằng `POST /api/v1/workflows`, trường `action` nhận một trong `post`, `reel`, `comment_reply`, `messenger_reply`. Server kiểm khả năng Page, lưu hành động và chụp vào snapshot của run. Workflow chỉ theo dõi sự kiện hoặc chỉ dùng profile có thể để action null. Worker kiểm hành động thật thuộc cấu hình đã lưu trước khi gửi.
+
 ## Phản hồi lỗi
 
 API trả JSON có mã lỗi ổn định và thông báo hiển thị, ví dụ `{"error":{"code":"idempotency_conflict","message":"Khóa yêu cầu đã dùng cho nội dung khác."}}`. JSON sai cú pháp trả `400`, thiếu hoặc hết phiên trả `401`, thiếu quyền hoặc CSRF sai trả `403`, tài nguyên không tồn tại trả `404`, xung đột trạng thái trả `409`, dữ liệu đúng cú pháp nhưng không hợp lệ trả `422`. Lỗi của worker xảy ra sau khi tạo run được ghi trên bước và run để client đọc theo ID.
