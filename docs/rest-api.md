@@ -1,6 +1,17 @@
 # Luồng REST API của AutoMarketing
 
-Đây là hợp đồng đề xuất cho giao tiếp giữa trình duyệt và web Rust. Các đường dẫn trong bảng dùng tiền tố `/api/v1`. Trang HTML dùng Fetch cùng origin để đọc và ghi JSON, dùng multipart cho tệp và EventSource để nhận tiến độ. API xác thực cookie phiên HttpOnly, Secure, kiểm quyền theo từng đối tượng và kiểm CSRF khi ghi bằng phiên. Lời mời dùng mã kích hoạt; webhook xác thực theo hợp đồng của Meta. [Use case và quy tắc nghiệp vụ](use-cases.md)
+Đây là hợp đồng đề xuất cho giao tiếp giữa trình duyệt và web Rust. Các đường dẫn trong bảng dùng tiền tố `/api/v1`. React dùng Fetch cùng origin để đọc và ghi JSON, dùng multipart cho tệp và EventSource để nhận tiến độ. API xác thực cookie phiên HttpOnly, Secure, kiểm quyền theo từng đối tượng và kiểm CSRF khi ghi bằng phiên. Lời mời dùng mã kích hoạt. Webhook xác thực theo hợp đồng của Meta. [Use case và quy tắc nghiệp vụ](use-cases.md)
+
+## Phiên và dữ liệu cho các màn hình React
+
+Sau đăng nhập và khi tải lại trang cần xác thực, React gọi `GET /api/v1/sessions/current`. Phản hồi `200` gồm `user` (ID, email, role) và `csrf_token`, với `Cache-Control: no-store`. React giữ token CSRF trong bộ nhớ và gửi header `X-CSRF-Token` cho yêu cầu ghi dùng cookie phiên. Khi nhận `401`, giao diện yêu cầu đăng nhập tại trang đang mở rồi đọc lại dữ liệu theo phiên mới. Với `403`, hiển thị lý do API trả về.
+
+| Trang React | Dữ liệu và thao tác chính dưới `/api/v1` | Quyền |
+| --- | --- | --- |
+| `/login`, `/activate#token=…` | `POST /sessions` đăng nhập. `POST /invitations/preview` nhận mã trong JSON, trả email và hạn để hiển thị. `POST /users` kích hoạt bằng mã. | Xem trước chỉ đọc. API kiểm lại mã một lần khi kích hoạt. |
+| `/workflows`, `/workflows/new` | `GET /workflows` liệt kê ID, tên và trạng thái bật. `GET /agents` trả ID, tên, CLI và model mặc định. `GET /cli-capabilities` trả tùy chọn của bản CLI đã xác minh. `GET /pages` và `GET /profiles` trả quyền hiệu lực, Page kèm khả năng hành động. Khi chọn duyệt, `GET /approval-candidates` nhận ID các tài nguyên của bước và trả ID, email của người đủ quyền duyệt trên các đích đó. `POST /workflows` lưu form, `POST /runs` chạy workflow. | Chỉ liệt kê workflow và agent của thành viên. Bộ chọn chỉ cho dùng tài nguyên có quyền chạy. Server kiểm lại khi ghi. |
+| `/runs`, `/runs/{id}` | `GET /runs` cho lịch sử. Trang chi tiết đọc run, theo dõi SSE và mở bằng chứng qua endpoint của run. | Kiểm quyền xem cả khi mở lại URL hoặc nối lại luồng. |
+| `/approvals/{id}#token=…` | `GET /approvals/{id}` đọc bản cần duyệt sau đăng nhập. Khi xác nhận, React gửi mã trong phần thân của `POST /approvals/{id}/decisions` cùng quyết định và revision. | API kiểm người duyệt và quyền trên đích. Tải trang hoặc xem trước liên kết không tiêu thụ mã. |
 
 ## Từ cấu hình đến kết quả
 
@@ -10,6 +21,7 @@
    ```http
    POST /api/v1/runs HTTP/1.1
    Content-Type: application/json
+   X-CSRF-Token: <csrf_token>
    Idempotency-Key: 9f329685-e768-44b4-b2ef-9f063d561ac9
 
    {"workflow_id":42}
@@ -24,7 +36,7 @@
    ```
 
 3. API trả phản hồi sau khi giao dịch tạo run và snapshot đã commit. Nếu mất phản hồi, client gửi lại cùng khóa và nội dung. API kiểm quyền, đối chiếu theo người khởi tạo và khóa, rồi trả `200 OK` với run cũ. Cùng khóa nhưng đổi nội dung trả `409 Conflict`. Ràng buộc duy nhất trên `(initiator_id, request_key)` xử lý cả hai yêu cầu đến đồng thời.
-4. Worker nhận run từ MySQL. Client đọc `GET /api/v1/runs/103` để xem trạng thái, các bước và liên kết bằng chứng. Luồng `GET /api/v1/runs/103/events` trả `text/event-stream` với trường SSE `id` bằng số thứ tự sự kiện đã commit. Khi nối lại, server kiểm quyền và phát các sự kiện sau `Last-Event-ID`.
+4. Worker nhận run từ MySQL. React mở `/runs/103` và đọc `GET /api/v1/runs/103`. API trả `events_url`, trạng thái, các bước, liên kết bằng chứng và `last_seq` từ cùng một snapshot MySQL. Nếu `last_seq` là 12, React mở `events_url` với `?after=12`. Server phát các sự kiện đã commit có `seq > 12` theo thứ tự rồi theo dõi sự kiện mới, dùng `text/event-stream` với `id` bằng `seq`. Khi tự nối lại, `Last-Event-ID` có ưu tiên hơn `after`. Server kiểm quyền mỗi lần kết nối. Client bỏ sự kiện trùng. Mở tab mới lặp lại từ bước đọc snapshot.
 5. Nếu bước cần duyệt, worker ghi approval, đặt run ở `waiting_approval` và gửi liên kết qua Zalo. Mở link bằng GET chỉ hiển thị bản cần duyệt. Khi người được chỉ định xác nhận, giao diện gửi `POST /api/v1/approvals/{id}/decisions` với quyết định, mã duyệt và revision. API khóa bản ghi, kiểm quyền, mã, hạn và revision trước khi lưu. Lần đầu trả `201`, gửi lại cùng quyết định đã lưu trả `200` sau kiểm quyền; quyết định mâu thuẫn trả `409`.
 6. Worker nhận lại lượt đã duyệt, thực hiện bước và ghi bằng chứng. Client thấy kết quả cuối qua SSE hoặc GET run. Với lịch, scheduler tự tạo run khi đến hạn. Với webhook, worker tạo run sau khi web đã xác thực và lưu sự kiện. Cả ba nguồn kích hoạt dùng cùng cách đọc kết quả.
 

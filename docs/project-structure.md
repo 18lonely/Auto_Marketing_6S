@@ -21,7 +21,7 @@ AutoMarketing/
 │   │   ├── web.rs               # HTTP, webhook, SSE
 │   │   ├── scheduler.rs         # Lịch đến hạn, hết hạn duyệt và lời mời
 │   │   └── worker.rs            # Nhận run, chạy bước, xử lý việc nền và outbox
-│   ├── web/                     # HTML, REST API /api/v1, session, CSRF và SSE
+│   ├── web/                     # Bản build React, REST API /api/v1, session, CSRF và SSE
 │   ├── auth/                    # Mật khẩu, lời mời, quyền theo tài nguyên
 │   ├── agents/                  # Revision, nguồn kiến thức, cấu hình thực thi
 │   ├── workflows/               # Trigger, snapshot, kế hoạch, duyệt, kết quả
@@ -34,20 +34,24 @@ AutoMarketing/
 │       ├── meta/                # Page Test, webhook và bốn hành động Page
 │       ├── zalo/                # Gửi thông báo duyệt
 │       └── mail/                # Thư mời qua Gmail SMTP
-├── templates/                   # HTML đăng nhập, Profiles, Fanpages, Agents,
-│                                # Workflows, Lịch, Lịch sử, duyệt và Settings
-├── static/                      # CSS, JS cho form và EventSource
+├── frontend/
+│   ├── package.json             # Script dev và build của Vite
+│   ├── package-lock.json
+│   ├── vite.config.js           # Proxy API khi phát triển
+│   ├── index.html
+│   ├── src/                     # Trang React, điều hướng, Fetch và EventSource
+│   └── dist/                    # Sản phẩm build để phát hành
 ├── python/rag/                  # Entry point index/query, dependency lock
 └── tests/                       # Kiểm chứng tích hợp theo tiêu chí kiến trúc
 ```
 
 ## Thư viện và phần mềm
 
-Rust, MySQL, RAG-Anything và các tích hợp nghiệp vụ đến từ kiến trúc nguồn. Các crate và lựa chọn giao diện dưới đây là đề xuất. Khi triển khai, khóa phiên bản sau khi thử trong phiên Windows chạy dịch vụ.
+Rust, MySQL, RAG-Anything và các tích hợp nghiệp vụ đến từ kiến trúc nguồn. Frontend dùng ReactJS và Vite. Các crate dưới đây là đề xuất. Khi triển khai, khóa phiên bản sau khi thử trong phiên Windows chạy dịch vụ.
 
 | Khu vực | Thư viện hoặc chương trình | Dữ liệu vào và trách nhiệm |
 | --- | --- | --- |
-| HTTP và giao diện | Rust `axum`, `tokio`, `askama`, JS Fetch và EventSource | Render HTML phía server. JS gửi dữ liệu form tới REST API và nhận tiến độ qua SSE. [Luồng HTTP](rest-api.md) |
+| HTTP và giao diện | Rust `axum`, `tokio`, ReactJS, Vite, Fetch và EventSource | Axum phục vụ tệp tĩnh, REST API và SSE. React dựng màn hình trong trình duyệt. [Luồng HTTP](rest-api.md) |
 | Lưu trữ | MySQL/InnoDB, Rust `sqlx` với driver MySQL | Pool kết nối, bind tham số, giao dịch cấp việc, truy vấn quyền và lịch sử. |
 | Kiểu dữ liệu | `serde`, `serde_json`, `uuid` | DTO có kiểu, snapshot JSON và mã yêu cầu chống trùng. |
 | Lịch | `chrono`, `chrono-tz`, `cron` | Tính lần chạy kế tiếp theo biểu thức và múi giờ, lưu thời điểm UTC. |
@@ -58,6 +62,12 @@ Rust, MySQL, RAG-Anything và các tích hợp nghiệp vụ đến từ kiến 
 | Agent | Antigravity CLI, Codex CLI, Claude CLI | Mỗi adapter khám phá khả năng của bản cài thực tế, dùng tài khoản CLI chung trên server. |
 | Profile | stealth-browser-mcp đã cài | Gắn định danh vào vùng Chrome bền vững, mở/đóng phiên theo khóa độc quyền. |
 | RAG | Python, `raganything` (RAG-Anything), backend OCR, model thị giác và embedding cục bộ | Lập chỉ mục và truy vấn văn bản/ảnh ngay trên máy. Chốt model/backend khi thử ảnh thực tế, kể cả khi chặn Internet. |
+
+## Phát triển và triển khai giao diện
+
+Khi phát triển, Vite phục vụ giao diện và chuyển tiếp `/api/v1/*` tới Axum, kể cả luồng SSE. Dùng HTTPS để thử cookie `Secure` và kiểm tra sự kiện được chuyển tới trình duyệt ngay sau khi ghi.
+
+Khi đóng gói, chạy `npm ci` và `npm run build` trong `frontend/`, phát hành `dist/` cùng phiên bản backend. Axum phục vụ các tệp này trên Windows Server. Node chỉ tham gia bước phát triển và build. Axum định tuyến `/api/v1/*` và `/webhooks/meta` trước, giữ nguyên mã lỗi và kiểu phản hồi của từng endpoint. Các yêu cầu GET tới trang React như `/runs/103` trả `index.html` để mở trực tiếp hoặc tải lại. Tệp thiếu dưới `/assets/` trả `404`.
 
 ## Dữ liệu ngoài repository
 

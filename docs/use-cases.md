@@ -2,19 +2,19 @@
 
 [Kiến trúc nguồn](../architectures.md) · [Cấu trúc triển khai](project-structure.md) · [ERD](erd.md) · [DDL](schema.mysql.sql)
 
-Thành viên thao tác qua trang HTML. Giao diện gửi dữ liệu form và đọc trạng thái theo [hợp đồng REST API](rest-api.md). Admin quản lý lời mời, khả năng CLI và Settings. Người được chỉ định quyết định từng yêu cầu duyệt. Scheduler, webhook và worker tiếp tục xử lý kể cả khi người dùng đóng tab. Các nút, trạng thái giao diện và cách chia giao dịch dưới đây là thiết kế đề xuất. Tất cả thời điểm lưu theo UTC, giao diện hiển thị với múi giờ đã chọn.
+Thành viên thao tác qua giao diện ReactJS. Giao diện gửi dữ liệu form và đọc trạng thái theo [hợp đồng REST API](rest-api.md). Admin quản lý lời mời, khả năng CLI và Settings. Người được chỉ định quyết định từng yêu cầu duyệt. Scheduler, webhook và worker tiếp tục xử lý kể cả khi người dùng đóng tab. Các nút, trạng thái giao diện và cách chia giao dịch dưới đây là thiết kế đề xuất. Tất cả thời điểm lưu theo UTC, giao diện hiển thị với múi giờ đã chọn.
 
 ## 01 · Mời thành viên và kích hoạt tài khoản
 
 1. Admin đăng nhập, nhập email, bấm **Gửi lời mời**. Web kiểm tra quyền admin, chuẩn hóa email và kiểm tra tài khoản đang tồn tại.
 2. Web sinh mã ngẫu nhiên, ghi hash vào invitations với hạn khoảng 30 phút. Khi gửi lại, khóa bản ghi liên quan, thu hồi lời mời đang chờ và tạo mã mới trong một giao dịch. Chỉ gửi thư sau commit.
 3. Dịch vụ mail lấy app password từ kho bí mật và gửi liên kết qua Gmail SMTP. Web báo thư đã được SMTP tiếp nhận hoặc báo lỗi để admin gửi lại. Mật khẩu SMTP và mã mời không xuất hiện trong log.
-4. Người nhận mở link. Web tra hash, hiển thị email đã mời và form đặt mật khẩu. Khi bấm **Kích hoạt**, web kiểm tra lại mã, hạn, trạng thái và email ngay trong giao dịch có khóa, băm mật khẩu, thêm users, đánh dấu lời mời used và ghi activated_user_id.
+4. Người nhận mở `/activate#token=…`. React gửi mã tới API xem lời mời. Web tra hash, hiển thị email đã mời và form đặt mật khẩu. Khi bấm **Kích hoạt**, web kiểm tra lại mã, hạn, trạng thái và email ngay trong giao dịch có khóa, băm mật khẩu, thêm users, đánh dấu lời mời used và ghi activated_user_id.
 5. API trả thông tin tài khoản vừa tạo sau commit, giao diện chuyển đến trang đăng nhập. Hai lần gửi form chỉ có một lần tạo tài khoản. Link cũ, hết hạn hoặc đã dùng trả trạng thái tương ứng. Scheduler chuyển lời mời quá hạn sang expired và kết thúc đăng ký đang chờ.
 
 ## 02 · Đăng nhập, mở màn hình và đăng xuất
 
-1. Thành viên nhập email/mật khẩu. Web tra users và kiểm tra hash. Sai thông tin trả lỗi đăng nhập chung.
+1. Tại `/login`, thành viên nhập email/mật khẩu. Web tra users và kiểm tra hash. Sai thông tin trả lỗi đăng nhập chung.
 2. Thành công, web sinh session, ghi hash và hạn vào sessions rồi trả cookie HttpOnly, Secure. Khi mở màn hình hoặc gửi form, web kiểm tra phiên, quyền đối tượng và CSRF cho thao tác thay đổi dữ liệu.
 3. Danh sách Profiles/Fanpages lấy tài nguyên sở hữu và tài nguyên có grant thích hợp. Danh sách agent giới hạn theo chủ. Nút thao tác phản ánh quyền hiện hành. API kiểm quyền lại khi nhận yêu cầu, kể cả với URL cũ.
 4. Bấm **Đăng xuất** ghi revoked_at và xóa cookie. Khi phiên hết hạn, giao diện yêu cầu đăng nhập lại trước khi xem thêm dữ liệu hoặc nối lại SSE.
@@ -62,7 +62,7 @@ Thành viên thao tác qua trang HTML. Giao diện gửi dữ liệu form và đ
 1. Mở **Workflows → Tạo**, chọn agent, nhập prompt, chọn hành động/Page, thêm profile khi skill có bước trình duyệt. Web trả các lựa chọn theo quyền người dùng, khả năng CLI và khả năng Page.
 2. Chọn thủ công, lịch hoặc sự kiện. Chọn thực hiện ngay hoặc các nhánh phải duyệt, chỉ định người có approve trên tài nguyên liên quan. Web kiểm toàn bộ tổ hợp, lưu workflows và cấu hình trigger tương ứng. Nếu thiếu quyền, báo chính xác lựa chọn cần sửa.
 3. Bấm **Chạy** với model ghi đè tùy chọn. Giao diện gửi `POST /api/v1/runs` với ID workflow và `Idempotency-Key` ổn định cho lần bấm. Web nhận yêu cầu, xác thực lại người giao, tài nguyên, agent revision, model và chính sách. Ghi runs queued với snapshot bất biến trong giao dịch. Gửi lại cùng mã trả run ID đã tạo sau khi kiểm tra cùng nội dung yêu cầu.
-4. Web trả `201 Created`, run ID và `Location` của run ngay sau commit. Kết quả nghiệp vụ xuất hiện sau khi worker hoàn tất từng bước. Với các trigger tự động, initiator là người đứng tên workflow, quyền được tính tại lúc thực hiện.
+4. Web trả `201 Created`, run ID và `Location` của tài nguyên API ngay sau commit. React mở `/runs/{id}` để người dùng có thể lưu hoặc tải lại trang. Kết quả nghiệp vụ xuất hiện sau khi worker hoàn tất từng bước. Với các trigger tự động, initiator là người đứng tên workflow, quyền được tính tại lúc thực hiện.
 
 ## 09 · Tạo lịch, đổi lịch và kích hoạt đúng một lượt
 
@@ -85,14 +85,14 @@ Thành viên thao tác qua trang HTML. Giao diện gửi dữ liệu form và đ
 2. Worker lấy snapshot, xác nhận phiên bản/khả năng CLI, tạo workspace và khởi chạy CLI với model thực tế. Agent lập kế hoạch từ prompt và nguồn được phép. Worker ghi run_steps theo thứ tự cùng đích và tham số đã lọc.
 3. Trước mỗi tool hoặc tác động, worker kiểm tra người giao, agent, tài nguyên, chính sách duyệt và revision nội dung. Bước cần profile lấy khóa độc quyền. Nếu profile bận, ghi waiting_resource, trả slot và xếp lại khi tài nguyên sẵn sàng.
 4. Mỗi lần đổi trạng thái, khóa run, tăng last_seq, ghi run_events và cập nhật bước trong cùng giao dịch. Web phát SSE sau commit. CLI chỉ có stdout vẫn tạo mốc bắt đầu, yêu cầu công cụ, lỗi và kết thúc từ các sự kiện worker quan sát được.
-5. Tab mở `GET /api/v1/runs/{id}/events` qua EventSource. Web kiểm quyền xem, đọc các seq lớn hơn Last-Event-ID theo thứ tự rồi tiếp tục đọc dữ liệu mới từ cùng con trỏ. Client bỏ seq đã hiện. Sau mất mạng có thể dựng lại tiến độ và bằng chứng.
+5. Tab đọc trạng thái và `last_seq` của run rồi mở EventSource với `?after={last_seq}`. Khi trình duyệt tự nối lại, web ưu tiên `Last-Event-ID`, kiểm quyền xem và phát các sự kiện sau con trỏ theo thứ tự. Client bỏ seq đã hiện. Sau mất mạng có thể dựng lại tiến độ và bằng chứng.
 6. Khi bấm **Hủy** với adapter hỗ trợ, web kiểm quyền, worker chặn bước tiếp, ngắt cây tiến trình, đóng profile và ghi cancelled sau khi dọn xong. Tác động đã gửi nhưng chưa biết kết quả chuyển reconcile.
 
 ## 12 · Dừng chờ duyệt, thông báo Zalo và tiếp tục
 
 1. Khi gặp nhánh cần duyệt, worker khóa bước, lưu approvals với bản nội dung, đích, hash tệp, revision, người duyệt, hash mã và hạn UTC tính từ Settings (mặc định 30 phút). Ghi notification_outbox và waiting_approval cùng giao dịch. Đóng phiên và trả profile/slot.
 2. Worker nhận hàng outbox có thời hạn giữ việc, lấy thông điệp bảo vệ, gọi Zalo Bot sendMessage tới chat đã liên kết. Thông báo nêu run ID, nội dung cần duyệt, hạn và link tạm thời. Ghi mã phản hồi hoặc lỗi và lần thử sau. Nếu gửi hỏng, UI vẫn cho thấy bước đang chờ và hạn ban đầu.
-3. Zalo xem trước hoặc người duyệt mở link bằng GET chỉ xem trang. Sau đăng nhập, web kiểm đúng người và quyền approve trên đích, hiển thị đúng bản nội dung, đích gửi, tệp và hạn.
+3. Zalo xem trước hoặc người duyệt mở `/approvals/{id}#token=…` bằng GET chỉ tải trang. Nếu cần đăng nhập, React hiển thị form tại URL hiện tại để giữ mã cho bước xác nhận. Sau đăng nhập, web kiểm đúng người và quyền approve trên đích, hiển thị đúng bản nội dung, đích gửi, tệp và hạn.
 4. Bấm **Duyệt/Từ chối** mới gửi `POST /api/v1/approvals/{id}/decisions`. Giao dịch khóa approval và bước, kiểm người, quyền, mã, hạn, trạng thái pending và revision. Duyệt thì đánh dấu approved và xếp lượt chạy tiếp. Từ chối thì ghi rejected và dừng nhánh. Phương án cho workflow tuyến tính là kết thúc run cancelled khi nhánh bắt buộc bị từ chối.
 5. Hết hạn, request hoặc scheduler khóa cùng dòng, chuyển expired và kết thúc nhánh. Bấm hai lần trả quyết định đã lưu. Khi nội dung hoặc đích đổi, tăng revision, đánh dấu bản cũ superseded và tạo yêu cầu duyệt mới.
 6. Worker lấy lại slot/profile khi cần, xác nhận lại snapshot đã duyệt, đích, quyền người giao và điều kiện Meta hiện hành. Sai khác dừng trước khi gửi. Người dùng nhận tiến độ qua SSE.

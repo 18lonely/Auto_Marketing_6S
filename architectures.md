@@ -26,7 +26,7 @@ Khi đổi token, kiểm tra lại ID trước khi gắn vào Page đang có l�
 
 ## Luồng REST API đề xuất
 
-Web Rust phục vụ HTML và REST API cùng origin. Trình duyệt lưu cấu hình bằng `POST /api/v1/workflows`, rồi tạo lượt thực thi bằng `POST /api/v1/runs`. Sau khi ghi snapshot và xếp hàng trong MySQL, API trả `201 Created` và `Location` của run. Worker nhận việc ngay cả khi thành viên đóng tab. Khi mở lại, trang đọc run theo URL đó và theo dõi sự kiện qua SSE.
+Axum phục vụ ứng dụng ReactJS đã build bằng Vite, REST API và SSE trên cùng origin HTTPS. Trình duyệt lưu cấu hình bằng `POST /api/v1/workflows`, rồi tạo lượt thực thi bằng `POST /api/v1/runs`. Sau khi ghi snapshot và xếp hàng trong MySQL, API trả `201 Created` và `Location` của run. Worker nhận việc ngay cả khi thành viên đóng tab. React mở trang `/runs/{id}`, đọc trạng thái qua URL API trong `Location`, rồi theo dõi SSE từ `last_seq` của trạng thái vừa đọc.
 
 Scheduler và worker dùng chung module nghiệp vụ và MySQL. Meta gửi callback tới `/webhooks/meta`. Dịch vụ tích hợp gọi Meta Graph API khi thực hiện hành động trên Page. [Hợp đồng REST API](docs/rest-api.md)
 
@@ -34,7 +34,8 @@ Scheduler và worker dùng chung module nghiệp vụ và MySQL. Meta gửi call
 
 | Thành phần | Trách nhiệm |
 | --- | --- |
-| Web Rust | Đăng nhập, kiểm tra quyền, trang Profiles, Fanpages, Agents, Workflows, Lịch, Lịch sử và Settings. API gửi sự kiện tiến độ qua SSE, hỗ trợ nối lại từ số thứ tự cuối. |
+| Giao diện ReactJS | Hiển thị Profiles, Fanpages, Agents, Workflows, Lịch, Lịch sử, duyệt và Settings. Gửi form qua Fetch và cập nhật tiến độ bằng EventSource. |
+| Web Rust | Phục vụ bản build React, xác thực phiên, kiểm tra CSRF và quyền theo tài nguyên. API gửi sự kiện tiến độ qua SSE, hỗ trợ nối lại từ số thứ tự cuối. |
 | Scheduler và worker Rust | Dùng chung mã nguồn với web, chạy tiến trình riêng để khởi động lại độc lập. Scheduler tạo lượt chạy trong MySQL. Worker nhận việc, áp giới hạn đồng thời và khởi chạy CLI thích hợp. |
 | Tích hợp Meta | Giữ token phía server. Nhận webhook HTTPS qua domain hiện có của dự án, kiểm tra chữ ký, lưu sự kiện và loại bản gửi lại trước khi tạo task. Bỏ qua phản hồi do chính Page tạo để tránh vòng lặp. |
 | Tích hợp trình duyệt | Webapp cấp ID riêng khi tạo profile. Worker giữ khóa độc quyền và chỉ mở profile trên server theo yêu cầu của bước agent đã được cấp quyền. README của dự án công bố hỗ trợ Windows và mô tả cơ chế dọn profile tạm. Biến STEALTH_BROWSER_MCP_DATA_DIR dành cho dữ liệu đầu ra của MCP. Cần kiểm tra bản cài có thể gắn lại đúng thư mục dữ liệu Chrome bền vững sau khi đóng và khởi động lại. [stealth-browser-mcp](https://github.com/vibheksoni/stealth-browser-mcp) |
@@ -79,6 +80,12 @@ Agent gửi yêu cầu hành động cho worker. Worker kiểm tra quyền của
 ## Ví dụ workflow có sử dụng profile
 
 Người dùng yêu cầu agent dùng profile A đọc bản mô tả sản phẩm trên trang nội bộ rồi soạn bài cho fanpage B. Bước đọc trong skill tham chiếu profile A. Worker kiểm tra quyền chạy, mở phiên trên server, lấy nội dung và trả khóa profile. Agent soạn bài. Nếu task yêu cầu duyệt, Zalo gửi liên kết đến bản nội dung dành cho Page B. Khi đủ điều kiện xuất bản, worker dùng token của Page B gọi Meta API và lưu ID bài làm bằng chứng. Ví dụ này minh họa cách chỉ định profile cho một bước trong skill.
+
+## Thứ tự triển khai giao diện
+
+1. Dựng React và Axum cùng origin. Kiểm tra đăng nhập, tải lại trang và trở về đúng URL sau khi xác thực.
+2. Với một agent và Page thử nghiệm, lưu workflow thủ công, tạo run, xem tiến độ và mở bằng chứng. Thử gửi lại sau khi mất phản hồi, đóng tab rồi mở lại, và cho worker ghi sự kiện ngay giữa lúc tải trạng thái và mở SSE. Mỗi yêu cầu chạy chỉ tạo một run và giao diện nhận đủ sự kiện theo thứ tự.
+3. Hoàn thiện quản lý tài nguyên và chia sẻ, cấu hình agent và nguồn kiến thức, lịch và trigger, phê duyệt qua Zalo, lịch sử và Settings. Đối chiếu từng luồng với các điều kiện nghiệm thu dưới đây.
 
 ## Điều kiện nghiệm thu khi triển khai
 
