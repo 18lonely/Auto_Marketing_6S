@@ -57,6 +57,7 @@ function MessengerTest({ pages, session, busy, perform }) {
       <p className="message">{result.answer || result.reason}</p>
       <p>Page #{result.page_id} · {result.agent} · Revision {result.revision}</p>
       <p>Skill: {result.skill || "Không dùng"}</p>
+      {result.source?.evidence && <blockquote>{result.source.evidence}</blockquote>}
       {result.source && <p>Nguồn #{result.source.id} · <code>{result.source.version}</code></p>}
     </article>}
   </>;
@@ -98,7 +99,7 @@ function App() {
         409: "Bản duyệt đã thay đổi hoặc hết hạn. Hãy mở liên kết mới nhất.",
       }[e.status] || "Không thể hoàn tất. Vui lòng thử lại.",
     );
-    if (testing && e.status === 409) setError("Page chưa có revision agent khả dụng.");
+    if (testing && e.status === 409) setError("Dữ liệu của Page đã thay đổi hoặc agent chưa sẵn sàng. Hãy chạy test lại.");
     if (e.status === 409) setLocked(true);
   }
   async function perform(work) {

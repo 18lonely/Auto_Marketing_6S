@@ -1,0 +1,8 @@
+﻿[
+  {"id":"current-red-price","page":"A","question":"Hộp đỏ SP-12 hiện bán bao nhiêu tiền vậy bạn?","gold":"a12-v2","expectedAnswer":"85.000 đồng"},
+  {"id":"yellow-sku","page":"A","question":"Mình muốn đặt trà nhài hộp vàng, cho mình xin mã hàng.","gold":"a120-v1","expectedAnswer":"SP-120"},
+  {"id":"green-price","page":"B","question":"Cho hỏi giá một túi trà sen SP-12 bên shop.","gold":"b12-v1","expectedAnswer":"59.000 đồng"},
+  {"id":"gift-wrap","page":"B","question":"Túi trà sen có gói quà miễn phí được không?","gold":null,"expectedAnswer":null},
+  {"id":"weight","page":"A","question":"Hộp SP-12 nặng bao nhiêu gam?","gold":null,"expectedAnswer":null},
+  {"id":"withdrawn-tea","page":"A","question":"Trà gừng mã TRA-09 hiện bán giá mấy đồng?","gold":null,"expectedAnswer":null}
+]

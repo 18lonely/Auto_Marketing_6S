@@ -128,16 +128,27 @@ pub async fn assess_draft(
     .fetch_optional(tx.as_mut())
     .await?;
     let Some(row) = row else { return Ok(None) };
-    let result = super::assessment::assess(
-        &mut tx,
-        row.try_get("page_id")?,
-        Some(draft.revision_id),
-        row.try_get("question")?,
-        "",
-    )
-    .await?;
+    let page = row.try_get("page_id")?;
+    let question = row.try_get("question")?;
+    let prepared = super::assessment::prepare(&mut tx, page, Some(run), question, "").await?;
     tx.commit().await?;
-    Ok(result.map(|r| (draft, r)))
+    let Some(prepared) = prepared else {
+        return Ok(None);
+    };
+    if prepared.inference.is_none() {
+        return Ok(Some((draft, prepared.assessment)));
+    }
+    let outcome = prepared.generate(question, "").await;
+    let mut tx = pool.begin().await?;
+    if current(&mut tx, run, "running").await?.as_ref() != Some(&draft) {
+        return Ok(None);
+    }
+    let latest = super::assessment::prepare(&mut tx, page, Some(run), question, "").await?;
+    if latest.as_ref() != Some(&prepared) {
+        return Ok(None);
+    }
+    tx.commit().await?;
+    Ok(Some((draft, prepared.finish(outcome))))
 }
 
 /// The transfer of send authority is the commit of the sending record. Only

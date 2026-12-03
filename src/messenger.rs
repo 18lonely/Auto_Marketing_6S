@@ -95,3 +95,4 @@ pub fn authorize<'a>(
 pub mod inbox;
 pub mod recovery;
 pub(crate) mod assessment;
+mod inference;

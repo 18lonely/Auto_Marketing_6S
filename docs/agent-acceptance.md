@@ -99,10 +99,44 @@ Adapter gửi Messenger cần đặt metadata `automarketing:<message_id>` từ 
 
 Sau khi build frontend, mở `/messenger/tests`, đăng nhập bằng tài khoản chủ Page hoặc được cấp quyền `test`, chọn Page và nhập câu hỏi. API nhận `question` và `context` tùy chọn tại `POST /api/v1/pages/{id}/messenger/tests`. Mỗi lần gọi kiểm lại quyền trước khi đọc nguồn. Web dùng revision mới nhất của agent đang phụ trách Page. Hàm worker `assess_draft` dùng cùng bộ đánh giá với revision cố định của run và câu hỏi lấy từ hội thoại.
 
-Bản đầu dùng câu trả lời mẫu đã được chủ Page duyệt trong `messenger_reviews`. Nguồn phải thuộc agent, còn `ready`, liên kết với tin agent của đúng Page, và có `case_snapshot.sku` cùng `case_snapshot.question`. Câu hỏi khớp sau khi chuẩn hóa chữ hoa/thường và khoảng trắng, mã SKU nằm trong đầu vào. Nếu tìm được đúng một mẫu, kết quả trả nguyên văn đáp án, ID và hash nguồn. Skill tùy chọn trong manifest có dạng `{"skills":[{"id":"handoff-phrases-v1","phrases":["gặp nhân viên"]}]}`. Khi mẫu chứa cụm từ bàn giao, thiếu căn cứ hoặc skill chưa hỗ trợ, kết quả ghi lý do. Tuyến này chưa chạy model sinh câu trả lời hoặc chỉ mục embedding.
+Chế độ mặc định dùng câu trả lời mẫu đã được chủ Page duyệt trong `messenger_reviews`. Nguồn phải thuộc agent, còn `ready`, liên kết với tin agent của đúng Page, và có `case_snapshot.sku` cùng `case_snapshot.question`. Câu hỏi khớp sau khi chuẩn hóa chữ hoa/thường và khoảng trắng, mã SKU nằm trong đầu vào. Nếu tìm được đúng một mẫu, kết quả trả nguyên văn đáp án, ID và hash nguồn. Skill tùy chọn trong manifest có dạng `{"skills":[{"id":"handoff-phrases-v1","phrases":["gặp nhân viên"]}]}`. Khi mẫu chứa cụm từ bàn giao, thiếu căn cứ hoặc skill chưa hỗ trợ, kết quả ghi lý do.
 
 Chạy `cargo test --locked --test mysql_messenger_test -- --ignored` với MySQL thử trống theo quy ước trên. Bộ thử gọi HTTP cho hai Page có cùng SKU nhưng khác giá, kiểm thu hồi quyền, nguồn đã rút, quyết định bàn giao và đối chiếu với bản nháp run thật. Kiểm đếm run, tin, thông báo, chuyển trạng thái hội thoại và lượt tool phát hiện tác động ngoài ý muốn.
 
+## Đánh giá bằng model cục bộ trong UC-10J
+
+Đặt `"messenger_assessment":"local-rag-v1"` trong manifest của revision cần thử. Trường `model` của revision là alias của model soạn câu trả lời. Worker dùng model đã chốt trong bản ghi run khi đánh giá bản nháp. Bản thử hỗ trợ tối đa 32 mẫu đã duyệt còn hiệu lực trên Page và mã hóa lại các mẫu mỗi lượt. Khi vượt giới hạn, dịch vụ model gặp lỗi hoặc thiếu trích dẫn phù hợp, kết quả là bàn giao.
+
+Rust lấy mẫu theo Page và agent, kết thúc giao dịch MySQL rồi mới gọi hai dịch vụ HTTP loopback. E5 nhận câu hỏi, ngữ cảnh mẫu và các mẫu đủ quyền. Rust xếp hạng theo cosine, lọc SKU khi đầu vào nêu một mã trong tập nguồn, rồi chuyển một đáp án đã duyệt cho model soạn. Ứng dụng kiểm câu trích và các từ mang nội dung trong câu trả lời, hiển thị đoạn dẫn cùng ID và hash nguồn. Trước khi trả kết quả, API xác thực lại phiên và quyền test rồi đối chiếu agent, revision và tập nguồn. Worker kiểm lại run và hội thoại ở bước tương ứng.
+
+### Cấu hình đã dùng trên Windows 11
+
+Hai tiến trình `llama-server.exe` bản b12939 chạy CPU với bốn luồng mỗi tiến trình. Các file GGUF nằm ngoài repo. Tải [multilingual-e5-small Q8_0](https://huggingface.co/keisuke-miyako/multilingual-e5-small-gguf-q8_0/tree/e1da94460f223e3204e75dfe51350e5491c879d4) và [Qwen2.5-1.5B-Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/91cad51170dc346986eccefdc2dd33a9da36ead9).
+
+Chạy mỗi lệnh ở một cửa sổ với đường dẫn file tương ứng.
+
+~~~powershell
+llama-server.exe -m <embedding.gguf> --host 127.0.0.1 --port 34382 --alias multilingual-e5-small --embedding --pooling mean -t 4 -c 4096 -np 1 -ub 2048 --no-ui
+llama-server.exe -m <chat.gguf> --host 127.0.0.1 --port 34383 --alias qwen2.5-1.5b -t 4 -c 4096 -np 1 --no-ui
+~~~
+
+Trong môi trường của web và worker, đặt `AUTOMARKETING_EMBED_ADDR=127.0.0.1:34382`, `AUTOMARKETING_CHAT_ADDR=127.0.0.1:34383`. Chạy `node tests/rag_vi.mjs gguf` để tái lập phép chọn ngưỡng trên sáu câu phát triển. Chạy `cargo test --locked --test mysql_local_rag -- --ignored --nocapture` với MySQL thử trống và `AUTOMARKETING_EVAL_MODEL=qwen2.5-1.5b`. Mỗi dòng kết quả ghi tập, lượt, mã ca, nguồn chuẩn, nguồn trả về, quyết định, câu trả lời, căn cứ và thời gian qua API.
+
+Phép thử tranh chấp chạy riêng bằng `cargo test --locked --test mysql_rag_revocation -- --ignored` với database thử trống khác. Đặt hai biến địa chỉ bằng cùng một địa chỉ loopback còn trống để bộ thử tự mở dịch vụ giả. Khi nguồn bị rút trong lúc model soạn, API trả 409. Khi quyền test bị thu hồi, API trả 403. Cả hai phản hồi đều loại nội dung bản nháp.
+
+### Kết quả qua API ngày 03/12/2026
+
+Từng câu được chạy ba lần liên tiếp theo tập trên MySQL và hai model thật. Bảng đếm theo câu hỏi riêng biệt. Ba lượt cho cùng quyết định và nội dung. Một câu đạt khi trả đúng thông tin khách hỏi từ nguồn chuẩn hoặc bàn giao đúng theo nhãn. p95 tính trên toàn bộ lượt gọi HTTP trong tập, gồm cả lượt bàn giao.
+
+| Tập câu hỏi | Đúng nội dung hoặc quyết định | Trả lời đúng trên câu có đáp án | Bàn giao đúng trên câu thiếu căn cứ | p95 |
+|---|---:|---:|---:|---:|
+| 7 câu hồi quy hiện có | 5/7 | 2/4 | 3/3 | 2,84 s |
+| 6 câu mới dành riêng cho phép đo này | 4/6 | 3/3 | 1/3 | 3,28 s |
+
+Trên tập hồi quy, hệ thống bàn giao thừa ở câu xin giá SP-12 và câu hỏi màu túi của Page B. Trên tập mới, hệ thống trả lời giá khi khách hỏi khối lượng và trả thông tin sản phẩm khi khách hỏi dịch vụ gói quà. Cả 39 lượt có 0 trường hợp trả nguồn sai Page, sai agent hoặc đã rút. Kiểm đếm MySQL ghi nhận 0 run, tin và thông báo mới từ các lượt test. Peak working set của hai tiến trình model trong phiên đo khoảng 90 MiB cho embedding và 1.767 MiB cho chat. Phép đo chạy CPU, tuần tự và mỗi Page chỉ có tối đa hai nguồn được phép.
+
+Ngưỡng cosine 0,91129 được chọn trên sáu câu phát triển. Trong benchmark truy xuất GGUF trên bảy câu hồi quy, top-2 chứa nguồn chuẩn ở 4/4 câu có đáp án. Tập bảy câu đã được dùng để phát hiện lỗi định dạng và ràng buộc trích dẫn khi phát triển. Tập sáu câu bổ sung dùng để kiểm tra khả năng trả lời đúng thông tin được hỏi. Chất lượng bàn giao trên tập này còn thiếu trước khi bật trả lời tự động.
+
 ## Phần cần nghiệm thu tiếp
 
-Còn thiếu HTTPS trên domain triển khai, kiểm chứng giao tin qua bot Zalo thật, nghiệm thu callback với Meta thật, điều phối toàn vòng đời run và thu hồi slot/profile trên Windows, phân loại tin nhân viên và xử lý delivery/read. Cần kiểm hai danh tính Windows độc lập, giới hạn bước và mạng của mọi tool CLI, rút nguồn trong khi truy vấn, chất lượng hội thoại do người đánh giá và mức tải bền vững. Bài đăng thật trên Page thử được hoãn theo yêu cầu.
+Còn thiếu HTTPS trên domain triển khai, kiểm chứng giao tin qua bot Zalo thật, nghiệm thu callback với Meta thật, điều phối toàn vòng đời run và thu hồi slot/profile trên Windows, phân loại tin nhân viên và xử lý delivery/read. Cần kiểm hai danh tính Windows độc lập, giới hạn bước và mạng của mọi tool CLI, rút nguồn của các chỉ mục ngoài kho mẫu đã duyệt, chất lượng hội thoại do người đánh giá và mức tải bền vững. Bài đăng thật trên Page thử được hoãn theo yêu cầu.

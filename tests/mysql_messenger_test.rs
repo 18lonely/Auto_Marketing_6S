@@ -1,33 +1,15 @@
 use automarketing::{messenger::dispatch::assess_draft, web};
 use reqwest::Client;
 use serde_json::{Value, json};
-use sqlx::MySqlPool;
 
+#[path = "common/messenger.rs"]
+mod common;
+use common::fixture;
 #[tokio::test]
 #[ignore = "requires a fresh automarketing_test_* database"]
 async fn page_test_is_scoped_and_has_no_delivery_effects() -> Result<(), Box<dyn std::error::Error>>
 {
-    let db = MySqlPool::connect(&std::env::var("AUTOMARKETING_MYSQL_TEST_URL")?).await?;
-    let name: String = sqlx::query_scalar("SELECT DATABASE()")
-        .fetch_one(&db)
-        .await?;
-    assert!(name.starts_with("automarketing_test_"));
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()",
-    )
-    .fetch_one(&db)
-    .await?;
-    assert_eq!(count, 0);
-    for batch in [
-        include_str!("../docs/schema.mysql.sql"),
-        include_str!("fixtures/budget.sql"),
-        include_str!("fixtures/messenger_send.sql"),
-        include_str!("fixtures/messenger_test.sql"),
-    ] {
-        sqlx::raw_sql(batch.trim_start_matches('\u{feff}'))
-            .execute(&db)
-            .await?;
-    }
+    let db = fixture().await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}/api/v1", listener.local_addr()?);
     let router = web::router(db.clone());
