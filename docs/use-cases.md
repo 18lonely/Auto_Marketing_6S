@@ -627,7 +627,7 @@ Bước 2 · Nếu định danh hoặc watermark chưa đủ để đối chiế
 
 **Luồng chính**
 
-1. Web hiển thị Page và các agent của chủ Page. Chủ Page chọn một agent và workflow trả lời. Hai Page có thể chọn cùng một agent. Mỗi lượt vẫn lấy Page, hội thoại và nguồn áp dụng theo UC-10E.
+1. Web hiển thị Page và các agent của chủ Page. Chủ Page chọn một agent và workflow trả lời. Mỗi agent Messenger chỉ phục vụ một Page. Khi lưu, server kiểm và ràng buộc việc gán agent với Page trong cùng giao dịch, kể cả khi hai Page chọn agent đồng thời. Mỗi lượt vẫn lấy Page, hội thoại và nguồn áp dụng theo UC-10E.
 2. Server kiểm người thao tác theo `pages.owner_id`, kiểm agent và workflow thuộc cấu hình đã chọn rồi lưu tuyến trả lời của Page. Khi đổi tuyến, worker thu hồi quyền gửi của bản nháp thuộc tuyến cũ.
 3. Các workflow theo dõi vẫn nhận sự kiện theo UC-10B. Worker chỉ cấp quyền gửi tự động cho workflow trả lời đã chọn.
 
@@ -640,6 +640,7 @@ Bước 2 · Từ chối yêu cầu đổi cấu hình từ tài khoản chỉ c
 | Cho trước | Khi | Thì |
 | --- | --- | --- |
 | Hai workflow nhận cùng tin nhắn | Worker thực hiện hai run | Chỉ workflow trả lời đã chọn được cấp quyền gửi. |
+| Agent đã phục vụ Page A | Chủ Page B chọn cùng agent | Server từ chối. Page B cần agent riêng. |
 | Có bản nháp chưa gửi của agent A | Chủ Page chuyển sang agent B | Bản nháp của A mất quyền gửi. |
 
 ### UC-10E · Xếp hàng và trả lời đúng hội thoại
@@ -722,7 +723,7 @@ Bước 1 · Từ chối yêu cầu tắt thủ công từ người không sở 
 | Bot đang soạn cho Lan trên Page A | Chủ Page tắt cho Lan trước khi lượt soạn được quyền gửi | Bản nháp bị chặn. Khách khác trên A vẫn được phục vụ. |
 | Đợt bàn giao đã ghi nhưng Zalo tạm lỗi | Khách nhắn thêm | Web hiện thông báo và tin mới. Worker thử lại yêu cầu Zalo của đợt đó, bot Messenger vẫn dừng. |
 | Chủ Page chủ động bấm tắt trong lúc đang hẹn bật lại | Server ghi lý do dừng thủ công | Hủy hạn hiện tại. Chỉ chủ Page được bật lại hội thoại này. |
-| Hai Page dùng chung agent | Hệ thống nhận diện tin nhân viên trên Page A qua một trong hai kênh | Chỉ hội thoại tương ứng trên A dừng. Bot Zalo của A báo nhóm, callback trùng không mở đợt bàn giao mới. |
+| Hai Page có agent riêng | Hệ thống nhận diện tin nhân viên trên Page A qua một trong hai kênh | Chỉ hội thoại tương ứng trên A dừng. Bot Zalo của A báo nhóm, callback trùng không mở đợt bàn giao mới. |
 | Worker nhận bản sao tin do bot Messenger gửi | Đối chiếu khớp lệnh gửi | Lịch sử cập nhật, không kích hoạt bàn giao hoặc trả lời chính mình. |
 
 ### UC-10H · Bật lại trả lời tự động cho một khách
@@ -736,7 +737,7 @@ Bước 1 · Từ chối yêu cầu tắt thủ công từ người không sở 
 
 **Luồng chính**
 
-1. Khi bật thủ công, server xác định Page từ hội thoại và kiểm người thao tác là chủ hiện tại. Khi bật theo thời gian, worker kiểm cấu hình của đúng Page và hạn của đợt dừng hiện tại. Với đợt dừng có hẹn giờ, mỗi tin mới của khách trong lúc dừng đặt lại hạn bằng thời điểm tin mới nhất cộng khoảng chờ của Page. Webhook trùng không gia hạn. Khi chủ Page chủ động bấm tắt, hủy hẹn giờ và chỉ cho bật lại thủ công, kể cả khi khách nhắn thêm. Khóa hội thoại và kiểm phiên bản để bỏ qua tác vụ hẹn giờ cũ.
+1. Khi bật thủ công, server xác định Page từ hội thoại và kiểm người thao tác là chủ hiện tại. Khi bật theo thời gian, worker kiểm cấu hình của đúng Page và hạn của đợt dừng hiện tại. Với đợt dừng có hẹn giờ, mỗi tin mới của khách hoặc tin nhân viên trực tiếp gửi qua AutoMarketing hay Meta Business Suite trong lúc dừng đặt lại hạn bằng thời điểm tin mới nhất cộng khoảng chờ của Page. Webhook trùng không gia hạn. Khi chủ Page chủ động bấm tắt, hủy hẹn giờ và chỉ cho bật lại thủ công, kể cả khi khách hoặc nhân viên nhắn thêm. Khóa hội thoại và kiểm phiên bản để bỏ qua tác vụ hẹn giờ cũ.
 2. Ghi trạng thái bật, phiên bản mới, người thao tác hoặc lịch tự động và thời điểm bật lại. Bản nháp cũ tiếp tục mất hiệu lực.
 3. Nếu Page không đặt thời gian bật lại, hội thoại tiếp tục dừng đến khi chủ Page bật thủ công. Sau khi bật lại bằng một trong hai cách, worker đợi tin mới tiếp theo của khách. Tin trong thời gian dừng chỉ nằm trong lịch sử.
 
@@ -750,7 +751,7 @@ Bước 1 · Từ chối tài khoản chỉ có quyền configure. Nếu trạng
 | --- | --- | --- |
 | Lan và Minh đều đã dừng trên cùng Page | Chủ Page bật lại cho Lan | Chỉ Lan được bật lại. Bản nháp cũ của Lan không được gửi. |
 | Người có grant configure mở được hộp thư | Gọi trực tiếp API bật lại | Server từ chối và hội thoại vẫn dừng. |
-| Khoảng chờ 2 giờ, đợt dừng có hạn 11:00 | Khách nhắn lúc 10:30 | Hạn chuyển thành 12:30. Tác vụ lúc 11:00 không bật bot. |
+| Khoảng chờ 2 giờ, đợt dừng có hạn 11:00 | Khách nhắn lúc 10:30 rồi nhân viên trả lời lúc 11:15 | Hạn lần lượt chuyển thành 12:30 và 13:15. Cả hai tác vụ cũ lúc 11:00 và 12:30 đều không bật bot. |
 | Có tin đến trong thời gian dừng | Đến hạn mới nhất của hội thoại | Bot không chủ động gửi. Khi khách nhắn tiếp, tin mới đủ điều kiện xếp hàng. |
 
 ### UC-10I · Đánh giá câu trả lời và lưu ca vào RAG
@@ -764,9 +765,9 @@ Bước 1 · Từ chối tài khoản chỉ có quyền configure. Nếu trạng
 
 **Luồng chính**
 
-1. Từ lịch sử UC-10F, chủ Page hoặc người có quyền đánh giá trên Page xem câu trả lời, chấm điểm và viết nhận xét. Server kiểm quyền khi lưu.
+1. Từ lịch sử UC-10F, chủ Page hoặc người có quyền đánh giá trên Page xem câu trả lời, chấm từ 1 đến 10 điểm và viết nhận xét. Server kiểm quyền và khoảng điểm khi lưu.
 2. Lưu toàn bộ ca gồm hội thoại, thông tin khách, câu trả lời gốc, nguồn, Page, agent, phiên bản, điểm, nhận xét và tác giả. Với câu đúng, ghi nhận đánh giá tốt. Với câu sai, người dùng nhập bản sửa và liên kết tin nhân viên thực tế đã gửi từ lịch sử. Giữ nguyên cả ba nội dung để chủ Page đối chiếu.
-3. Chỉ chủ Page của ca được duyệt nội dung dùng làm mẫu. Server kiểm `pages.owner_id` và ghi người duyệt, thời điểm, phiên bản nội dung. Khi chủ Page duyệt, worker lập chỉ mục theo UC-07A. Lượt sau tra ca theo UC-07B và UC-10E, lưu nguồn đã dùng để người đánh giá kiểm lại.
+3. Chỉ chủ Page của ca được duyệt nội dung dùng làm mẫu. Server kiểm `pages.owner_id` và ghi người duyệt, thời điểm, phiên bản nội dung. Khi chủ Page duyệt, worker lập chỉ mục ca đã duyệt một lần theo phiên bản vào RAG của đúng agent trên Page đó (UC-07A). Yêu cầu gửi lại cho cùng ca và phiên bản dùng lại kết quả đã có. Chỉ agent của Page này được tra ca theo UC-07B và UC-10E, lưu nguồn đã dùng để người đánh giá kiểm lại.
 
 **Luồng thay thế và ngoại lệ**
 
@@ -778,6 +779,7 @@ Bước 2 · Nếu nhân viên chưa gửi câu trả lời thực tế, giữ c
 | --- | --- | --- |
 | Hai câu trả lời trong cùng hội thoại | Người dùng đánh giá câu thứ hai | Đánh giá truy về đúng câu thứ hai, người đánh giá và phiên bản agent. |
 | Người có quyền đánh giá sửa câu sai | Chủ Page mở ca trước khi duyệt | Thấy toàn bộ hội thoại, câu gốc, bản sửa, tin thực tế, điểm và nhận xét. Ca chưa xuất hiện trong truy vấn RAG. |
+| Ca trên Page A được duyệt, yêu cầu lập chỉ mục được gửi hai lần | Agent A và agent B trên Page khác tra cứu | Agent A có một bản cho phiên bản ca đã duyệt. Agent B không truy xuất được ca đó. |
 | Ca đã được phép dùng và lập chỉ mục thành công | Lượt sau dùng ca làm nguồn | Lịch sử lượt mới dẫn được về ca đã học. |
 
 ### UC-10J · Test câu trả lời của agent trên một Page
@@ -791,7 +793,7 @@ Bước 2 · Nếu nhân viên chưa gửi câu trả lời thực tế, giữ c
 
 **Luồng chính**
 
-1. Web kiểm quyền rồi hiển thị Page và agent đang phụ trách. Người dùng nhập câu hỏi và ngữ cảnh muốn thử.
+1. Server kiểm quyền test được cấp trên Page đã chọn rồi hiển thị Page và agent đang phụ trách. Quyền đánh giá câu trả lời không tự cấp quyền test. Người dùng nhập câu hỏi và ngữ cảnh muốn thử.
 2. Worker dùng cùng cơ chế chọn agent, RAG và skill như lượt thật của Page. Nếu agent chọn bàn giao, kết quả ghi quyết định và lý do. Toàn bộ tác động gửi Messenger, gửi Zalo, xếp hàng thật và thay đổi trạng thái hội thoại bị chặn trong lượt test.
 3. Web hiển thị câu trả lời hoặc quyết định bàn giao cùng căn cứ. Người dùng có thể chạy lại cùng đầu vào sau khi cập nhật RAG hoặc skill để đối chiếu kết quả.
 
@@ -803,7 +805,8 @@ Bước 2 · Nếu nguồn hoặc skill cần dùng chưa sẵn sàng, hiển th
 
 | Cho trước | Khi | Thì |
 | --- | --- | --- |
-| Hai Page dùng chung agent nhưng có nguồn riêng | Chạy cùng câu hỏi trên từng Page | Mỗi kết quả hiển thị đúng Page, revision và nguồn áp dụng cho Page đó. |
+| Tài khoản chỉ được cấp quyền test trên Page A | Gọi trực tiếp chức năng test của Page B | Server từ chối trước khi chạy agent hoặc đọc RAG. |
+| Hai Page có agent và nguồn riêng | Chạy cùng câu hỏi trên từng Page | Mỗi kết quả hiển thị đúng Page, revision và nguồn áp dụng cho Page đó. |
 | Skill hướng dẫn bàn giao với đầu vào mẫu | Người dùng chạy test | Web hiện lý do bàn giao. Không có tin Messenger, thông báo Zalo hoặc thay đổi trong hộp thư thật. |
 
 ## 11 · Nhận lượt, lập kế hoạch, phát tiến độ và hủy
