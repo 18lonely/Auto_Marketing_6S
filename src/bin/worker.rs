@@ -21,6 +21,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     false
                 }
             };
+            let advanced = match automarketing::messenger::receipts::reconcile_one(&db).await {
+                Ok(changed) => changed,
+                Err(_) => {
+                    eprintln!("Messenger receipt reconciliation failed");
+                    false
+                }
+            };
             if let Some(ref notifier) = notifier {
                 match notifier.notify_one(&db).await {
                     Ok(true) => continue,
@@ -28,7 +35,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Err(_) => eprintln!("Approval notification database operation failed"),
                 }
             }
-            if recovered {
+            if recovered || advanced {
                 continue;
             }
             tokio::time::sleep(Duration::from_secs(2)).await;

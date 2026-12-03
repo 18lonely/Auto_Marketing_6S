@@ -91,9 +91,15 @@ Phép thử `cargo test --locked --test mysql_browser_approval -- --ignored` c�
 
 Worker quét khi khởi động và lặp lại trong vòng xử lý outbox. Dùng `cargo run --locked --bin worker -- --recovery-only` với `AUTOMARKETING_DATABASE_URL` để chạy riêng phần phục hồi. Với lệnh `sending` đã ít nhất 30 giây và lease slot đã hết hạn hoặc chưa có, worker khóa bản ghi MySQL và chuyển tin, bước gửi và run sang `reconcile` trong cùng giao dịch. Worker giữ nguyên số lượt tool và khóa profile. Một phản hồi muộn của lần gửi ban đầu vẫn có thể xác nhận lệnh.
 
-Web có endpoint `/webhooks/meta`. Đặt `AUTOMARKETING_META_VERIFY_TOKEN` cho GET xác minh subscription, `AUTOMARKETING_META_APP_SECRET` và `AUTOMARKETING_META_APP_ID` cho POST nhận sự kiện. Web kiểm HMAC-SHA256 trên byte gốc trước khi giải mã JSON. Chỉ khai báo các loại sự kiện đã hỗ trợ: tin khách văn bản và message echo. Các batch phải chứa sự kiện phù hợp; khi có lỗi, phần đã commit có thể nhận lại theo khóa sự kiện. [Xác minh webhook của Meta](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/)
+Web có endpoint `/webhooks/meta`. Đặt `AUTOMARKETING_META_VERIFY_TOKEN` cho GET xác minh subscription, `AUTOMARKETING_META_APP_SECRET` và `AUTOMARKETING_META_APP_ID` cho POST nhận sự kiện. Web kiểm HMAC-SHA256 trên byte gốc trước khi giải mã JSON. Các loại sự kiện đã hỗ trợ gồm tin khách văn bản, message echo, giao tin và đọc tin. Các batch phải chứa sự kiện phù hợp; khi có lỗi, phần đã commit có thể nhận lại theo khóa sự kiện. [Xác minh webhook của Meta](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/)
 
 Adapter gửi Messenger cần đặt metadata `automarketing:<message_id>` từ ID lệnh do worker cấp. Callback mô phỏng trong bộ thử dùng định dạng này. Web đối chiếu App ID, Page, PSID, mã lệnh và nguyên văn nội dung trước khi gắn MID cho lệnh chưa có biên nhận. Echo chưa rõ tác giả được lưu chờ phân loại và chặn lần gửi tự động tiếp theo trong đúng hội thoại. Bộ thử MySQL khởi chạy hai worker và web thật trên loopback sau khi tiến trình gửi dừng. Phép thử kiểm lease còn hạn, callback sai chữ ký, sai app, sai đích, nội dung khác và callback lặp.
+
+### Biên nhận giao và đọc tin
+
+Callback đã kiểm chữ ký lưu các MID giao tin và watermark giao/đọc vào `webhook_events` theo Page và PSID. Worker thường và worker chạy `--recovery-only` cùng có thể đối soát. Khi MID khớp với tin đi đã được tiếp nhận trong đúng hội thoại, worker cập nhật trạng thái giao. Với watermark, worker cần echo cùng MID và thời gian của Meta nhỏ hơn hoặc bằng watermark. Thiếu bằng chứng thì sự kiện chờ đối soát. Nếu echo hoặc MID đến sau, lượt quét tiếp theo dùng lại biên nhận đã lưu. ID sự kiện giao/đọc nằm trong `messenger_messages.content.delivery_event` và `read_event`. [Tham chiếu webhook Page của Meta](https://developers.facebook.com/docs/graph-api/webhooks/reference/page/)
+
+Phép thử `mysql_approval approval_and_crash_recovery` đưa biên nhận vào trước echo, phát lại callback trùng, thử sai chữ ký, khác PSID, MID chưa biết và watermark quá cũ. Tin khớp đi từ `accepted` sang `delivered` rồi `read`. Thông báo giao muộn giữ trạng thái đã đọc. Lần chạy này dùng callback ký bằng secret giả trên loopback.
 
 ## Test câu trả lời trên Page (UC-10J)
 
@@ -107,7 +113,7 @@ Chạy `cargo test --locked --test mysql_messenger_test -- --ignored` với MySQ
 
 Đặt `"messenger_assessment":"local-rag-v1"` trong manifest của revision cần thử. Trường `model` của revision là alias của model soạn câu trả lời. Worker dùng model đã chốt trong bản ghi run khi đánh giá bản nháp. Bản thử hỗ trợ tối đa 32 mẫu đã duyệt còn hiệu lực trên Page và mã hóa lại các mẫu mỗi lượt. Khi vượt giới hạn, dịch vụ model gặp lỗi hoặc thiếu trích dẫn phù hợp, kết quả là bàn giao.
 
-Rust lấy mẫu theo Page và agent, kết thúc giao dịch MySQL rồi mới gọi hai dịch vụ HTTP loopback. E5 nhận câu hỏi, ngữ cảnh mẫu và các mẫu đủ quyền. Rust xếp hạng theo cosine, lọc SKU khi đầu vào nêu một mã trong tập nguồn, rồi chuyển một đáp án đã duyệt cho model soạn. Ứng dụng kiểm câu trích và các từ mang nội dung trong câu trả lời, hiển thị đoạn dẫn cùng ID và hash nguồn. Trước khi trả kết quả, API xác thực lại phiên và quyền test rồi đối chiếu agent, revision và tập nguồn. Worker kiểm lại run và hội thoại ở bước tương ứng.
+Rust lấy mẫu theo Page và agent, kết thúc giao dịch MySQL rồi mới gọi hai dịch vụ HTTP loopback. E5 nhận câu hỏi, ngữ cảnh mẫu và các mẫu đủ quyền. Rust xếp hạng theo cosine, lọc SKU khi đầu vào nêu một mã trong tập nguồn, rồi chuyển một đáp án đã duyệt cho model soạn. Khi câu hỏi nêu đúng một SKU khớp duy nhất, Rust đưa nguồn đó vào bước soạn dù câu hỏi ngắn có cosine thấp. Model chọn một câu hoàn chỉnh từ đáp án đã duyệt hoặc chọn bàn giao. Rust kiểm lựa chọn trước khi trả câu và nguồn. Trước khi trả kết quả, API xác thực lại phiên và quyền test rồi đối chiếu agent, revision và tập nguồn. Worker kiểm lại run và hội thoại ở bước tương ứng.
 
 ### Cấu hình đã dùng trên Windows 11
 
@@ -137,6 +143,18 @@ Trên tập hồi quy, hệ thống bàn giao thừa ở câu xin giá SP-12 và
 
 Ngưỡng cosine 0,91129 được chọn trên sáu câu phát triển. Trong benchmark truy xuất GGUF trên bảy câu hồi quy, top-2 chứa nguồn chuẩn ở 4/4 câu có đáp án. Tập bảy câu đã được dùng để phát hiện lỗi định dạng và ràng buộc trích dẫn khi phát triển. Tập sáu câu bổ sung dùng để kiểm tra khả năng trả lời đúng thông tin được hỏi. Chất lượng bàn giao trên tập này còn thiếu trước khi bật trả lời tự động.
 
+### Chạy lại sau khi sửa quyết định bàn giao
+
+Với Qwen2.5-1.5B và E5 trên cùng máy Windows, mỗi câu chạy ba lần qua HTTP. Bộ thử so quyết định, nguồn và dữ kiện bắt buộc trong đáp án ở từng lượt. Các ca thiếu thông tin phải trả lý do thiếu căn cứ. Lỗi model cũng làm bài kiểm tra này trượt.
+
+| Tập | Số câu đạt | Bàn giao đúng khi thiếu dữ kiện | p95 toàn tuyến |
+|---|---:|---:|---:|
+| Hồi quy ban đầu | 7/7 | 3/3 | 2,08 s |
+| Sáu câu chứa lỗi cân nặng và gói quà | 6/6 | 3/3 | 2,10 s |
+| Bốn câu giữ riêng sau khi chốt cách chọn câu trả lời | 4/4 | 2/2 | 2,18 s |
+
+Cả 51 lượt đạt kiểm tra cách ly Page, agent và phiên bản nguồn. Số run, tin Messenger và thông báo mới từ các lượt này đều bằng 0. Hai ca đối chứng giữ nguyên câu hỏi và Page, thêm dữ kiện vào bản nguồn thử. Hệ thống chuyển từ bàn giao sang trả lời đúng “250 gam” và “miễn phí”. Phép đo dùng dữ liệu tổng hợp, mỗi Page có tối đa hai nguồn đủ quyền. Chấm câu trả lời bởi nhân viên nghiệp vụ và đo tải hỗn hợp trên máy bàn giao vẫn còn mở.
+
 ## Phần cần nghiệm thu tiếp
 
-Còn thiếu HTTPS trên domain triển khai, kiểm chứng giao tin qua bot Zalo thật, nghiệm thu callback với Meta thật, điều phối toàn vòng đời run và thu hồi slot/profile trên Windows, phân loại tin nhân viên và xử lý delivery/read. Cần kiểm hai danh tính Windows độc lập, giới hạn bước và mạng của mọi tool CLI, rút nguồn của các chỉ mục ngoài kho mẫu đã duyệt, chất lượng hội thoại do người đánh giá và mức tải bền vững. Bài đăng thật trên Page thử được hoãn theo yêu cầu.
+Còn thiếu HTTPS trên domain triển khai, kiểm chứng giao tin qua bot Zalo thật, nghiệm thu callback với Meta thật, điều phối toàn vòng đời run và thu hồi slot/profile trên Windows, phân loại tin nhân viên và kiểm delivery/read qua Page thử với Meta thật. Cần kiểm hai danh tính Windows độc lập, giới hạn bước và mạng của mọi tool CLI, rút nguồn của các chỉ mục ngoài kho mẫu đã duyệt, chất lượng hội thoại do người đánh giá và mức tải bền vững. Bài đăng thật trên Page thử được hoãn theo yêu cầu.

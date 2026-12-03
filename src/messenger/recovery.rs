@@ -53,6 +53,13 @@ pub struct Echo<'a> {
 }
 
 pub async fn record_echo(db: &MySqlPool, echo: Echo<'_>) -> sqlx::Result<()> {
+    record_echo_at(db, echo, None).await
+}
+pub async fn record_echo_at(
+    db: &MySqlPool,
+    echo: Echo<'_>,
+    provider_ms: Option<u64>,
+) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
     let page: Option<u64> = sqlx::query_scalar("SELECT id FROM pages WHERE BINARY meta_page_id=?")
         .bind(echo.page)
@@ -68,13 +75,30 @@ pub async fn record_echo(db: &MySqlPool, echo: Echo<'_>) -> sqlx::Result<()> {
     .execute(tx.as_mut())
     .await?
     .last_insert_id();
-    let payload=serde_json::json!({"kind":"messenger_echo","conversation":conv,"mid":echo.mid,"text":echo.text,"command":echo.command}).to_string();
+    let mut evidence = serde_json::json!({"kind":"messenger_echo","conversation":conv,"mid":echo.mid,"text":echo.text,"command":echo.command});
+    if let Some(ms) = provider_ms {
+        evidence["provider_ms"] = ms.into();
+    }
+    let payload = evidence.to_string();
     let event=sqlx::query("INSERT INTO webhook_events(page_id,event_key,topic,payload,status)
         VALUES(?,CONCAT('echo:',SHA2(?,256)),'message',?,'pending') ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)")
         .bind(page).bind(echo.mid).bind(&payload).execute(tx.as_mut()).await?.last_insert_id();
+    // A replay may add a provider timestamp to an echo stored by an older worker.
+    if let Some(ms) = provider_ms {
+        sqlx::query(
+            "UPDATE webhook_events SET payload=JSON_SET(payload,'$.provider_ms',?)
+            WHERE id=? AND payload->'$.provider_ms' IS NULL
+            AND payload=JSON_REMOVE(CAST(? AS JSON),'$.provider_ms')",
+        )
+        .bind(ms)
+        .bind(event)
+        .bind(&payload)
+        .execute(tx.as_mut())
+        .await?;
+    }
     // Once recorded, a replay must describe the original command and conversation.
     let pending: bool = sqlx::query_scalar(
-        "SELECT status='pending' AND payload=CAST(? AS JSON) FROM webhook_events WHERE id=?",
+        "SELECT status='pending' AND JSON_REMOVE(payload,'$.provider_ms')=JSON_REMOVE(CAST(? AS JSON),'$.provider_ms') FROM webhook_events WHERE id=?",
     )
     .bind(&payload)
     .bind(event)

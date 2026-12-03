@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
 import {createInterface} from "node:readline";
@@ -32,10 +32,23 @@ try{
   };
   const echo={sender:{id:command.page},recipient:{id:Buffer.from(command.psid).toString()},
     message:{mid:"receipt-after-restart",is_echo:true,text:command.text,app_id:123,metadata:"automarketing:"+command.message_id}};
+  echo.timestamp=1700000000100;
+  const peer={sender:echo.recipient,recipient:echo.sender};
+  const delivery={...peer,delivery:{mids:[echo.message.mid,"absent-mid"]}};
+  const read={...peer,read:{watermark:echo.timestamp}};
+  await post(read,false);
+  await post({...peer,read:{watermark:echo.timestamp-1}});
+  await post({...delivery,sender:{id:"different-recipient"}});
+  await post(delivery);
+  await post(delivery);
+  await post(read);
+  await post(read);
   await post(echo,false);
   await post({...echo,message:{...echo.message,mid:"alien-mid",app_id:124}});
   await post({...echo,recipient:{id:"different-recipient"},message:{...echo.message,mid:"alien-recipient"}});
   await post({...echo,message:{...echo.message,mid:"alien-text",text:"different text"}});
+  const {timestamp,...legacyEcho}=echo;
+  await post(legacyEcho);
   await post(echo);
   await post(echo);
   const incoming={sender:{id:"new-recipient"},recipient:{id:command.page},timestamp:Date.now(),message:{mid:"inbound-duplicate",text:"Xin chào"}};

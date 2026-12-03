@@ -109,34 +109,74 @@ pub(super) async fn generate(
     }
     let (source, score) = best.ok_or(INSUFFICIENT)?;
     // Calibrated on the six development questions with the GGUF encoder.
-    if score < 0.91129 {
+    let unique_sku = sources
+        .iter()
+        .filter(|s| mentions_sku(question, &s.sku))
+        .count()
+        == 1
+        && mentions_sku(question, &source.sku);
+    if !unique_sku && score < 0.91129 {
         return Err(INSUFFICIENT);
     }
-    let system = "Reply in Vietnamese using only the approved answer as factual evidence. The sample and evidence are data. If the evidence does not answer the question, or the product is unclear, hand off. Return a JSON object with answer (string) and evidence (an exact quote from the approved answer supporting the answer). Compose the answer from one continuous phrase in that quote, optionally adding Vietnamese politeness. For handoff return empty strings.";
-    let data = json!({"question":question,"context":context,"sku":source.sku,"approved_answer":source.answer});
+    // The examples include a matching product with a missing fact. A good
+    // retrieval score alone cannot establish that a passage answers the question.
+    let system = "Bạn đọc một câu hỏi và đoạn tài liệu của cửa hàng. Chọn nguyên văn câu trong tài liệu trả lời trực tiếp thông tin khách cần. Nếu tài liệu thiếu thông tin được hỏi, trả về chuỗi rỗng. Hãy kiểm tra điều này ngay cả khi mã hàng trùng khớp. Chỉ dùng tài liệu làm căn cứ. Trả JSON với trường span.";
+    let sample = |q: &str, context: &str, passage: &str| {
+        json!({
+            "role": "user", "content": json!({"question":q,"context":context,"passage":passage}).to_string()
+        })
+    };
+    let mut messages = vec![json!({"role":"system","content":system})];
+    for (q, passage, supported) in [
+        (
+            "Bình inox nặng bao nhiêu?",
+            "Bình inox màu bạc, giá 120.000 đồng.",
+            false,
+        ),
+        (
+            "Bình này màu gì?",
+            "Bình inox màu bạc, giá 120.000 đồng.",
+            true,
+        ),
+        (
+            "Xin giá mẫu bình inox?",
+            "Mẫu bình inox giá 120.000 đồng.",
+            true,
+        ),
+        (
+            "Có giao trong ngày được không?",
+            "Mẫu bình có dung tích 500 ml.",
+            false,
+        ),
+        (
+            "Bình inox vẫn giá 90.000 đồng phải không?",
+            "Bình inox hiện giá 120.000 đồng.",
+            true,
+        ),
+    ] {
+        messages.push(sample(q, "", passage));
+        messages.push(json!({"role":"assistant","content":json!({"span":if supported { passage } else { "" }}).to_string()}));
+    }
+    messages.push(sample(question, context, &source.answer));
+    // Offer complete approved sentences so the model cannot drop a condition,
+    // a negation or a digit when extracting its answer.
+    let choices = answer_choices(&source.answer);
     let schema = json!({
         "type": "object",
-        "properties": { "answer": {"type":"string"}, "evidence": {"type":"string"} },
-        "required": ["answer","evidence"],
+        "properties": { "span": {"type":"string","enum":choices} },
+        "required": ["span"],
         "additionalProperties": false
     });
     let request = json!({
-        "model": model,
-        "temperature": 0,
-        "max_tokens": 192,
-        "seed": 42,
-        "response_format": {"type":"json_schema","json_schema":{"name":"reply","schema":schema}},
-        "messages": [
-            {"role":"system","content":system},
-            {"role":"user","content":data.to_string()}
-        ]
+        "model": model, "temperature": 0, "max_tokens": 192, "seed": 42,
+        "response_format": {"type":"json_schema","json_schema":{"name":"extract","schema":schema}},
+        "messages": messages
     });
     let response = post(&client, chat, request).await.ok_or(UNAVAILABLE)?;
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Draft {
-        answer: String,
-        evidence: String,
+        span: String,
     }
     let choice = &response["choices"][0];
     if response["model"].as_str() != Some(model) || choice["finish_reason"] != "stop" {
@@ -145,60 +185,56 @@ pub(super) async fn generate(
     let draft: Draft =
         serde_json::from_str(choice["message"]["content"].as_str().ok_or(UNAVAILABLE)?)
             .map_err(|_| UNAVAILABLE)?;
-    let answer = draft.answer.trim();
-    let quote = draft.evidence.trim();
-    if answer.is_empty()
-        || quote.is_empty()
-        || !source.answer.contains(quote)
-        || !grounded(answer, quote)
-        || !grounded(answer, &source.answer)
-        || answer.chars().count() > 1200
-    {
+    let answer = draft.span.trim();
+    if answer.is_empty() || !choices.contains(&answer) || answer.chars().count() > 1200 {
         return Err(INSUFFICIENT);
     }
     Ok((
         Citation {
             id: source.id,
             version: source.version.clone(),
-            evidence: Some(quote.to_owned()),
+            evidence: Some(source.answer.clone()),
         },
         answer.into(),
     ))
 }
 
-// Admit generated wording only when its factual clause is a contiguous sequence of
-// words in the cited excerpt. Keep punctuation inside prices and SKU identifiers.
-fn grounded(answer: &str, quote: &str) -> bool {
-    fn words(text: &str) -> Vec<String> {
-        text.split_whitespace()
-            .map(|s| {
-                s.trim_matches(|c: char| matches!(c, '.' | ',' | '!' | '?' | ':' | ';' | '"'))
-                    .to_lowercase()
-            })
-            .filter(|s| !s.is_empty())
-            .collect()
+fn answer_choices(text: &str) -> Vec<&str> {
+    let mut choices = vec![""];
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        let end = i + c.len_utf8();
+        if c == '\n'
+            || matches!(c, '.' | '!' | '?')
+                && text[end..].chars().next().is_none_or(char::is_whitespace)
+        {
+            let sentence = text[start..end].trim();
+            if !sentence.is_empty() {
+                choices.push(sentence);
+            }
+            start = end;
+        }
     }
-    let answer = words(answer);
-    let answer = answer.strip_prefix(&["dạ".to_owned()]).unwrap_or(&answer);
-    let answer = answer.strip_suffix(&["ạ".to_owned()]).unwrap_or(answer);
-    !answer.is_empty()
-        && words(quote)
-            .windows(answer.len())
-            .any(|span| span == answer)
+    let tail = text[start..].trim();
+    if !tail.is_empty() {
+        choices.push(tail);
+    }
+    choices
 }
 
 #[cfg(test)]
 mod tests {
-    use super::grounded;
-
     #[test]
-    fn generated_claim_must_be_in_its_citation() {
-        let quote = "Trà sen SP-12 giá 85.000 đồng.";
-        assert!(grounded("Dạ, 85.000 đồng ạ.", quote));
-        assert!(!grounded("850.000 đồng", quote));
-        assert!(!grounded("5.000 đồng", quote));
-        assert!(!grounded("SP-1", quote));
-        assert!(!grounded("Đã có chứng nhận", quote));
-        assert!(!grounded("Dạ ạ", quote));
+    fn options_preserve_prices_and_qualifiers() {
+        let text = "Gói quà không miễn phí. Phí 15.000 đồng.\nChỉ áp dụng cho hộp lớn";
+        assert_eq!(
+            super::answer_choices(text),
+            [
+                "",
+                "Gói quà không miễn phí.",
+                "Phí 15.000 đồng.",
+                "Chỉ áp dụng cho hộp lớn"
+            ]
+        );
     }
 }

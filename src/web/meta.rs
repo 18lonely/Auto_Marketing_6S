@@ -1,7 +1,7 @@
 use super::{ApiError, DENIED};
 use crate::messenger::{
     inbox::{CustomerMessage, record_customer_message},
-    recovery::{Echo, record_echo},
+    recovery::{Echo, record_echo_at},
 };
 use axum::{
     body::Bytes,
@@ -71,9 +71,45 @@ pub(super) async fn receive(
         let page = identifier(&entry["id"])?;
         for event in entry["messaging"].as_array().ok_or(INVALID)? {
             let message = &event["message"];
-            let mid = identifier(&message["mid"])?;
+
             let sender = identifier(&event["sender"]["id"])?;
             let recipient = identifier(&event["recipient"]["id"])?;
+            if event.get("delivery").is_some() || event.get("read").is_some() {
+                if sender == page
+                    || recipient != page
+                    || !message.is_null()
+                    || (event.get("delivery").is_some() && event.get("read").is_some())
+                {
+                    return Err(INVALID);
+                }
+                let topic = if event.get("delivery").is_some() {
+                    "delivery"
+                } else {
+                    "read"
+                };
+                let receipt = &event[topic];
+                let mids: Vec<&str> = match receipt.get("mids") {
+                    Some(value) if topic == "delivery" => value
+                        .as_array()
+                        .ok_or(INVALID)?
+                        .iter()
+                        .map(identifier)
+                        .collect::<Result<_, _>>()?,
+                    Some(_) => return Err(INVALID),
+                    None => Vec::new(),
+                };
+                let watermark = receipt
+                    .get("watermark")
+                    .map(|w| w.as_u64().filter(|v| *v > 0).ok_or(INVALID))
+                    .transpose()?;
+                if mids.is_empty() && watermark.is_none() {
+                    return Err(INVALID);
+                }
+                crate::messenger::receipts::record(&db, page, sender, topic, &mids, watermark)
+                    .await?;
+                continue;
+            }
+            let mid = identifier(&message["mid"])?;
             let text = message["text"].as_str();
             if message["is_echo"] == true && sender == page {
                 let own_app = message["app_id"].as_str() == Some(app.as_str())
@@ -85,7 +121,7 @@ pub(super) async fn receive(
                     .and_then(|s| s.strip_prefix("automarketing:"))
                     .and_then(|s| s.parse::<u64>().ok())
                     .filter(|_| own_app);
-                record_echo(
+                record_echo_at(
                     &db,
                     Echo {
                         page,
@@ -94,6 +130,7 @@ pub(super) async fn receive(
                         text,
                         command,
                     },
+                    event["timestamp"].as_u64().filter(|v| *v > 0),
                 )
                 .await?;
             } else if recipient == page

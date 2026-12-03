@@ -25,13 +25,13 @@ async fn discards_result_after_source_withdrawal_or_revocation()
         .route("/v1/chat/completions",post(move |Json(body):Json<Value>| {
             let db=writer.clone();
             async move {
-                let payload=body["messages"][1]["content"].as_str().unwrap();
+                let payload=body["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap();
                 if payload.contains("withdraw") {
                     sqlx::query("UPDATE knowledge_sources SET status='superseded' WHERE id=1").execute(&db).await.unwrap();
                 }else{
                     sqlx::query("DELETE FROM resource_grants WHERE permission='test'").execute(&db).await.unwrap();
                 }
-                Json(json!({"model":"fixture","choices":[{"finish_reason":"stop","message":{"content":r#"{"answer":"85.000 đồng","evidence":"85.000 đồng"}"#}}]}))
+                Json(json!({"model":"fixture","choices":[{"finish_reason":"stop","message":{"content":r#"{"span":"85.000 đồng"}"#}}]}))
             }
         }));
     let models = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });

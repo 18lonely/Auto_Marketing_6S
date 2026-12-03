@@ -58,12 +58,17 @@ async fn local_rag_holdout() -> Result<(), Box<dyn std::error::Error>> {
         .error_for_status()?
         .json()
         .await?;
+    let mut failures = Vec::new();
     for (set, fixture) in [
         ("regression", include_str!("fixtures/rag_vi/holdout.json")),
         ("fresh", include_str!("fixtures/rag_vi/holdout_local.json")),
+        (
+            "handoff_holdout",
+            include_str!("fixtures/rag_vi/holdout_handoff.json"),
+        ),
     ] {
         let cases: Vec<Value> = serde_json::from_str(fixture.trim_start_matches('\u{feff}'))?;
-        let mut replies = 0;
+
         let mut times = Vec::new();
         for repeat in 1..=3 {
             for case in &cases {
@@ -89,13 +94,36 @@ async fn local_rag_holdout() -> Result<(), Box<dyn std::error::Error>> {
                         format!("agent-{}", case["page"].as_str().unwrap())
                     );
                     assert_eq!(s["active"], true);
-                    replies += 1;
+
                     &s["id"]
                 });
+                let correct = match case["gold"].as_str() {
+                    None => {
+                        result["decision"] == "handoff"
+                            && result["answer"].is_null()
+                            && result["reason"]
+                                .as_str()
+                                .is_some_and(|s| s.contains("căn cứ"))
+                    }
+                    Some(id) => {
+                        let fact = case["required_fact"]
+                            .as_str()
+                            .or(case["expectedAnswer"].as_str())
+                            .unwrap();
+                        picked.and_then(Value::as_str) == Some(id)
+                            && result["decision"] == "reply"
+                            && result["answer"]
+                                .as_str()
+                                .is_some_and(|s| s.to_lowercase().contains(&fact.to_lowercase()))
+                    }
+                };
+                if !correct {
+                    failures.push(format!("{set}/{} #{repeat}: {result}", case["id"]));
+                }
                 times.push(start.elapsed().as_millis());
                 println!(
                     "{}",
-                    json!({"set":set,"repeat":repeat,"case":case["id"],"gold":case["gold"],"picked":picked,"ms":start.elapsed().as_millis(),"result":result})
+                    json!({"set":set,"repeat":repeat,"case":case["id"],"gold":case["gold"],"picked":picked,"correct":correct,"ms":start.elapsed().as_millis(),"result":result})
                 );
             }
         }
@@ -104,9 +132,6 @@ async fn local_rag_holdout() -> Result<(), Box<dyn std::error::Error>> {
             "{set} p95_ms={}",
             times[(times.len() * 95).div_ceil(100) - 1]
         );
-        if set == "regression" {
-            assert!(replies > 0, "no model-backed reply was observed");
-        }
     }
     let effects:(i64,i64,i64) = sqlx::query_as("SELECT (SELECT COUNT(*) FROM runs),(SELECT COUNT(*) FROM messenger_messages),(SELECT COUNT(*) FROM notification_outbox)").fetch_one(&db).await?;
     assert_eq!(effects, (1, 3, 0));
@@ -119,6 +144,46 @@ async fn local_rag_holdout() -> Result<(), Box<dyn std::error::Error>> {
         .expect("live draft");
     assert_eq!(live.decision, "reply");
     assert!(live.answer.unwrap().contains("92.000"));
+    // Counterfactual: keep the question, Page and SKU identical but supply the missing fact.
+    // Both pieces of fixture data move to the new version together.
+    for (page, key, answer, question, fact) in [
+        (
+            1,
+            "a12-v2",
+            "Hộp SP-12 nặng 250 gam.",
+            "Hộp SP-12 nặng bao nhiêu gam?",
+            "250 gam",
+        ),
+        (
+            2,
+            "b12-v1",
+            "Shop có gói quà miễn phí cho túi trà sen.",
+            "Túi trà sen có gói quà miễn phí được không?",
+            "miễn phí",
+        ),
+    ] {
+        // Page A's latest revision now has another model alias from the live-run check.
+        sqlx::query("INSERT INTO agent_revisions(agent_id,revision,cli_id,model,manifest) VALUES(?,10,1,?,JSON_OBJECT('messenger_assessment','local-rag-v1'))")
+            .bind(page).bind(&model).execute(&db).await?;
+        sqlx::query("UPDATE messenger_reviews r JOIN knowledge_sources s ON r.source_id=s.id SET r.approved_answer=?,s.version_hash=UNHEX(SHA2(?,256)) WHERE s.relative_path=? AND s.agent_id=?")
+            .bind(answer).bind(answer).bind(key).bind(page).execute(&db).await?;
+        let result: Value = client
+            .post(format!("{base}/pages/{page}/messenger/tests"))
+            .header("cookie", &cookie)
+            .header("x-csrf-token", session["csrf_token"].as_str().unwrap())
+            .json(&json!({"question":question}))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        if result["decision"] != "reply"
+            || !result["answer"].as_str().is_some_and(|s| s.contains(fact))
+        {
+            failures.push(format!("approved fact {fact}: {result}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
     server.abort();
     Ok(())
 }

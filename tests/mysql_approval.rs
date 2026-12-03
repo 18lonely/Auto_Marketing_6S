@@ -171,6 +171,34 @@ async fn approval_and_crash_recovery() -> sqlx::Result<()> {
     assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 1);
     let state:(String,String,u32)=sqlx::query_as("SELECT s.status,m.status,r.tool_calls_used FROM run_steps s JOIN runs r ON r.id=s.run_id JOIN messenger_messages m ON m.run_id=r.id WHERE m.meta_mid='receipt-after-restart'").fetch_one(&pool).await?;
     assert_eq!(state, ("accepted".into(), "accepted".into(), 1));
+    // Receipts arrived before the matching echo. Only the right Page/PSID
+    // and the echo's provider clock can establish delivery and read status.
+    use automarketing::messenger::receipts::{reconcile_one, record};
+    let message_status = || {
+        sqlx::query_scalar::<_, String>("SELECT status FROM messenger_messages WHERE id=?")
+            .bind(message)
+            .fetch_one(&pool)
+    };
+    assert!(reconcile_one(&pool).await?);
+    assert_eq!(message_status().await?, "delivered");
+    assert!(reconcile_one(&pool).await?);
+    assert_eq!(message_status().await?, "read");
+    assert!(!reconcile_one(&pool).await?);
+    let totals:(i64,i64)=sqlx::query_as("SELECT COUNT(*),COUNT(CASE WHEN status='processed' THEN 1 END) FROM webhook_events WHERE topic IN ('delivery','read')").fetch_one(&pool).await?;
+    assert_eq!(totals, (6, 2));
+    let psid:Vec<u8>=sqlx::query_scalar("SELECT c.psid FROM messenger_conversations c JOIN messenger_messages m ON m.conversation_id=c.id WHERE m.id=?").bind(message).fetch_one(&pool).await?;
+    record(
+        &pool,
+        "page-A",
+        std::str::from_utf8(&psid).unwrap(),
+        "delivery",
+        &[],
+        Some(1700000000100),
+    )
+    .await?;
+    assert!(reconcile_one(&pool).await?);
+    assert_eq!(message_status().await?, "read");
+    assert!(!reconcile_one(&pool).await?);
     assert_eq!(resume_reply(&pool, id, no_send).await?, Dispatch::Blocked);
     for case in ["reject", "expire-pending", "expire-approved"] {
         terminal_case(&pool, case).await?;

@@ -1,0 +1,6 @@
+﻿[
+  {"id":"jasmine-price","page":"A","question":"Một hộp SP-120 bên mình tính bao nhiêu tiền thế?","gold":"a120-v1","expectedAnswer":"92.000 đồng"},
+  {"id":"which-pack","page":"B","question":"Mẫu SP-12 của cửa hàng là túi xanh hay hộp đỏ?","gold":"b12-v1","expectedAnswer":"túi xanh"},
+  {"id":"shelf-life","page":"A","question":"SP-120 khui hộp rồi thì để được bao lâu?","gold":null,"expectedAnswer":null},
+  {"id":"pickup","page":"B","question":"Mình đến lấy SP-12 ở địa chỉ nào?","gold":null,"expectedAnswer":null}
+]

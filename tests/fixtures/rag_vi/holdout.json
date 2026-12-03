@@ -1,6 +1,7 @@
 [
   {
     "id": "similar-sku",
+    "required_fact": "85.000 đồng",
     "page": "A",
     "question": "Xin giá sp-12 ạ",
     "gold": "a12-v2",
@@ -8,6 +9,7 @@
   },
   {
     "id": "same-name",
+    "required_fact": "xanh",
     "page": "B",
     "question": "Trà sen An Nhiên bên mình đóng túi màu gì?",
     "gold": "b12-v1",
@@ -15,6 +17,7 @@
   },
   {
     "id": "label",
+    "required_fact": "92.000 đồng",
     "page": "A",
     "question": "hop vang tra nhai an nhien gia sao",
     "gold": "a120-v1",
@@ -29,6 +32,7 @@
   },
   {
     "id": "old-price",
+    "required_fact": "85.000 đồng",
     "page": "A",
     "question": "SP-12 bây giờ vẫn 70.000 đồng phải không?",
     "gold": "a12-v2",
