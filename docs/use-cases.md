@@ -616,21 +616,141 @@ Bước 2 · Nếu định danh hoặc watermark chưa đủ để đối chiế
 | --- | --- | --- |
 | Một callback đã lưu chưa khớp được với bằng chứng của tin | Worker đối chiếu callback | Trạng thái hiện tại của tin giữ nguyên và sự kiện còn để đối soát. |
 
-### UC-10D · Hộp thư Messenger và bàn giao khách cho người trực
+### UC-10D · Chọn agent trả lời tự động cho Page
 
-**Tuyến trả lời.** Mỗi Page bật trả lời tự động có đúng một agent và một workflow Messenger được phép gửi tự động. Chủ Page chọn agent của mình. Quy tắc tạo run ở UC-10B vẫn áp dụng cho các workflow theo dõi, nhưng worker chỉ cấp quyền gửi cho tuyến trả lời đã chọn. Khi đổi tuyến, bản nháp của tuyến cũ mất quyền gửi.
+| Mục | Đặc tả |
+| --- | --- |
+| Tác nhân và mục tiêu | Chủ Page chỉ định agent phụ trách Messenger. |
+| Tiền điều kiện | Page đã xác minh chủ đề tin nhắn theo UC-10A. Chủ Page có agent để chọn. |
+| Kích hoạt | Chủ Page lưu cấu hình trả lời tự động. |
+| Hậu điều kiện thành công | Page đang bật có đúng một agent và một workflow được phép gửi trả lời tự động. |
 
-**Hàng đợi và RAG.** Sau khi lưu webhook, worker ghi tin vào lịch sử theo cặp (Page ID, PSID) và xếp việc trong cùng giao dịch nếu hội thoại đang bật. Dùng khóa sự kiện để chống ghi trùng. Mỗi hội thoại chỉ có một lượt giữ quyền gửi. Khi khách nhắn bổ sung trong lúc soạn, cập nhật lượt trả lời theo các tin còn chờ. Worker lấy Page, token, người nhận, agent và revision từ bản ghi phía server. Chỉ nạp lịch sử của hội thoại này và nguồn RAG sẵn sàng của agent áp dụng cho Page này. Lưu các tin đầu vào, đoạn nguồn và phiên bản dùng cho câu trả lời. Nếu thiếu căn cứ cho thông tin nghiệp vụ, giữ bản nháp để người trực xử lý.
+**Luồng chính**
 
-**Hộp thư trên web.** Danh sách theo Page hiển thị khách, tin cuối, số tin chờ và trạng thái. Trong hội thoại, hiển thị tin vào/ra, tác giả khi xác định được, tiến độ xếp hàng, soạn, gửi, Meta tiếp nhận, giao/đọc và mốc tắt/bật kèm lý do, người hoặc quy tắc thực hiện. Tin chưa rõ kết quả gửi chuyển sang đối soát trước khi thử lại.
+1. Web hiển thị Page và các agent của chủ Page. Chủ Page chọn agent và workflow trả lời.
+2. Server kiểm người thao tác theo `pages.owner_id`, kiểm agent và workflow thuộc cấu hình đã chọn rồi lưu tuyến trả lời của Page. Khi đổi tuyến, worker thu hồi quyền gửi của bản nháp thuộc tuyến cũ.
+3. Các workflow theo dõi vẫn nhận sự kiện theo UC-10B. Worker chỉ cấp quyền gửi tự động cho workflow trả lời đã chọn.
 
-**Bàn giao nội bộ.** Khi chủ Page tắt thủ công hoặc một điều kiện dừng đã cấu hình xảy ra, khóa hội thoại và ghi cùng giao dịch trạng thái dừng, phiên bản trạng thái mới, thông báo trên web và yêu cầu gửi Zalo. Bot Zalo gửi tới nhóm chung thông tin nhận diện khách, tên Page, lý do và liên kết mở đúng hội thoại. Liên kết yêu cầu đăng nhập và kiểm quyền trên Page. Mỗi đợt bàn giao có một thông báo logic cho mỗi kênh. Nếu Zalo lỗi, lưu trạng thái và thử lại theo cùng yêu cầu. Việc bàn giao diễn ra im lặng phía Messenger. Tin khách gửi tiếp vẫn vào lịch sử, kể cả khi gửi Zalo chưa thành công.
+**Luồng thay thế và ngoại lệ**
 
-**Điều khiển thủ công.** Server kiểm người thao tác là chủ hiện tại theo `pages.owner_id` khi đổi agent, tắt hoặc bật lại tự động. Grant Page và tư cách thành viên nhóm Zalo không cấp quyền này. Khóa và kiểm phiên bản hội thoại khi ghi để phát hiện thao tác từ tab cũ. Worker kiểm lại tuyến, mốc tin và phiên bản trạng thái ngay tại bước nhận quyền gửi cuối cùng. Lệnh đã phát đi trước lúc dừng được theo dõi đến khi có kết quả. Đề xuất khi bật lại chỉ nhận tin mới kể từ mốc bật, bản nháp cũ hết hiệu lực.
+Bước 2 · Từ chối yêu cầu đổi cấu hình từ tài khoản chỉ có quyền configure hoặc thành viên nhóm Zalo không sở hữu Page.
 
-**Nghiệm thu.** Phát lại webhook, cho hai workflow cùng nhận tin và kiểm khách chỉ nhận một câu từ đúng agent. Dùng hai Page có nội dung RAG khác nhau để kiểm nguồn và đích gửi. Tắt khi đang soạn, gây lỗi gửi Zalo rồi gửi thêm tin khách: web hiện bàn giao, Zalo có việc thử lại, lịch sử có tin mới và bot không gửi thêm. Dùng tài khoản được cấp quyền configure để thử bật lại qua API phải bị từ chối. Chủ Page bật lại cho một khách chỉ tác động tới cặp Page/PSID đó.
+**Tiêu chí nghiệm thu**
 
-**Cần chốt trước khi triển khai.** Các tín hiệu nghiệp vụ tự động dừng, nơi nhân viên thực tế trả lời, trường thông tin khách được đưa vào nhóm chung và cách xử lý tin tồn khi bật lại. Cần xác minh bot gửi được vào nhóm Zalo đích bằng cấu hình thực tế.
+| Cho trước | Khi | Thì |
+| --- | --- | --- |
+| Hai workflow nhận cùng tin nhắn | Worker thực hiện hai run | Chỉ workflow trả lời đã chọn được cấp quyền gửi. |
+| Có bản nháp chưa gửi của agent A | Chủ Page chuyển sang agent B | Bản nháp của A mất quyền gửi. |
+
+### UC-10E · Xếp hàng và trả lời đúng hội thoại
+
+| Mục | Đặc tả |
+| --- | --- |
+| Tác nhân và mục tiêu | Worker trả lời khách bằng kiến thức của agent phụ trách Page. |
+| Tiền điều kiện | Webhook đã lưu bền vững theo UC-10B. |
+| Kích hoạt | Worker xử lý sự kiện tin nhắn đến. |
+| Hậu điều kiện thành công | Tin được ghi đúng hội thoại. Lượt trả lời truy được về các tin đầu vào, agent, phiên bản cấu hình và nguồn RAG. |
+
+**Luồng chính**
+
+1. Từ sự kiện đã xác thực, worker xác định hội thoại theo (Page ID, PSID của khách trên Page). Trong cùng giao dịch, ghi tin vào lịch sử theo khóa sự kiện và xếp việc nếu hội thoại đang bật.
+2. Worker cấp quyền gửi cho một lượt tại một thời điểm trong mỗi hội thoại. Nếu khách nhắn thêm khi đang soạn, cập nhật bản nháp theo các tin còn chờ.
+3. Từ cấu hình phía server, lấy agent và revision theo UC-10D. Chỉ nạp lịch sử của hội thoại đang xử lý và nguồn RAG sẵn sàng của agent áp dụng cho Page đó. Ghi lại đoạn nguồn và phiên bản dùng cho câu trả lời.
+4. Ngay trước khi gửi, kiểm lại tuyến, phiên bản trạng thái hội thoại và mốc tin mới nhất. Lấy token của Page và PSID từ hội thoại, kiểm điều kiện gửi theo UC-13D rồi lưu kết quả.
+
+**Luồng thay thế và ngoại lệ**
+
+Bước 1 · Webhook trùng không tạo thêm tin hay việc trả lời. Hội thoại đã dừng chỉ ghi nhận tin đến. Bước 3 · Thiếu căn cứ cho thông tin nghiệp vụ thì giữ bản nháp cho người trực. Bước 4 · Kết quả gửi chưa rõ thì đối soát trước khi thử lại.
+
+**Tiêu chí nghiệm thu**
+
+| Cho trước | Khi | Thì |
+| --- | --- | --- |
+| Hai Page có chính sách giá khác nhau | Khách hỏi giá trên Page A | Worker dùng nguồn áp dụng cho A, gửi bằng token A tới PSID trên A và lưu nguồn đã dùng. |
+| Worker đang soạn cho khách | Khách bổ sung một tin và webhook chuyển trùng tin đó | Lịch sử ghi tin bổ sung một lần. Lượt gửi bao quát cả hai tin. |
+
+### UC-10F · Theo dõi tiến độ và lịch sử khách hàng
+
+| Mục | Đặc tả |
+| --- | --- |
+| Tác nhân và mục tiêu | Người có quyền xem Page theo dõi khách đang chờ và tra lại câu trả lời. |
+| Tiền điều kiện | Page có hội thoại Messenger đã ghi nhận. |
+| Kích hoạt | Người dùng mở hộp thư của Page rồi chọn khách. |
+| Hậu điều kiện thành công | Người xem biết tin nào còn chờ, ai đã trả lời và kết quả gửi đến đâu. |
+
+**Luồng chính**
+
+1. Web kiểm quyền xem Page, liệt kê khách, tin cuối, số tin chờ và trạng thái hội thoại.
+2. Mở hội thoại theo Page và khách. Dòng thời gian hiển thị tin đến, tin đi, tác giả khi xác định được và các lần tắt/bật kèm lý do, người hoặc quy tắc thực hiện.
+3. Mở một câu trả lời để xem tin đầu vào, nguồn RAG và tiến độ của lượt xử lý từ xếp hàng, soạn đến gửi. Sau khi Meta tiếp nhận, web bổ sung trạng thái giao hoặc đọc theo UC-10C.
+
+**Luồng thay thế và ngoại lệ**
+
+Bước 3 · Khi chưa ghép được callback giao/đọc với tin, hiển thị trạng thái gần nhất có bằng chứng.
+
+**Tiêu chí nghiệm thu**
+
+| Cho trước | Khi | Thì |
+| --- | --- | --- |
+| Hai khách cùng nhắn một Page | Mở lịch sử của khách thứ nhất | Chỉ thấy tin, lượt trả lời và mốc bàn giao của khách đó. |
+| Meta đã trả message ID | Chưa có callback giao/đọc khớp | Tin hiển thị ở trạng thái Meta đã tiếp nhận. |
+
+### UC-10G · Dừng bot và báo bàn giao trên web, Zalo
+
+| Mục | Đặc tả |
+| --- | --- |
+| Tác nhân và mục tiêu | Chủ Page hoặc worker chuyển một hội thoại cho người trực. |
+| Tiền điều kiện | Hội thoại đang bật tự động. |
+| Kích hoạt | Chủ Page bấm tắt cho khách hoặc worker phát hiện điều kiện dừng đã cấu hình. |
+| Hậu điều kiện thành công | Bot dừng cho đúng khách, web ghi nhận bàn giao và yêu cầu báo nhóm Zalo được lưu bền vững. |
+
+**Luồng chính**
+
+1. Với thao tác thủ công, server kiểm chủ hiện tại theo `pages.owner_id`. Khóa hội thoại và kiểm phiên bản để phát hiện thao tác từ tab cũ.
+2. Trong cùng giao dịch, ghi trạng thái dừng và phiên bản mới, lý do, người hoặc quy tắc kích hoạt, thông báo web và yêu cầu gửi Zalo. Bản nháp chưa được quyền gửi mất hiệu lực. Việc bàn giao diễn ra im lặng phía khách.
+3. Bot Zalo gửi vào nhóm chung thông tin nhận diện khách, tên Page, lý do và liên kết mở hội thoại. Web yêu cầu đăng nhập và kiểm quyền trên Page khi mở liên kết. Mỗi đợt bàn giao có một thông báo logic cho mỗi kênh.
+4. Web tiếp tục ghi nhận tin đến. Lệnh Messenger đã phát đi trước khi dừng được theo dõi đến khi có kết quả.
+
+**Luồng thay thế và ngoại lệ**
+
+Bước 1 · Từ chối người không sở hữu Page hoặc thao tác dựa trên phiên bản cũ. Bước 3 · Nếu Zalo lỗi, ghi trạng thái và thử lại cùng yêu cầu. Hội thoại vẫn dừng và thông báo web vẫn hiển thị.
+
+**Tiêu chí nghiệm thu**
+
+| Cho trước | Khi | Thì |
+| --- | --- | --- |
+| Bot đang soạn cho Lan trên Page A | Chủ Page tắt cho Lan trước khi lượt soạn được quyền gửi | Bản nháp bị chặn. Khách khác trên A vẫn được phục vụ. |
+| Đợt bàn giao đã ghi nhưng Zalo tạm lỗi | Khách nhắn thêm | Web hiện thông báo và tin mới. Worker thử lại yêu cầu Zalo của đợt đó, bot Messenger vẫn dừng. |
+
+### UC-10H · Bật lại trả lời tự động cho một khách
+
+| Mục | Đặc tả |
+| --- | --- |
+| Tác nhân và mục tiêu | Chủ Page cho bot tiếp tục phục vụ khách đã bàn giao. |
+| Tiền điều kiện | Hội thoại đang dừng và Page có tuyến trả lời hợp lệ. |
+| Kích hoạt | Chủ Page mở hội thoại và bấm bật lại tự động. |
+| Hậu điều kiện thành công | Đúng hội thoại được bật lại và có mốc lịch sử cho thao tác. |
+
+**Luồng chính**
+
+1. Server xác định Page từ hội thoại, kiểm người thao tác là chủ hiện tại và khóa bản ghi để kiểm phiên bản.
+2. Ghi trạng thái bật, phiên bản mới, người thao tác và thời điểm bật lại. Bản nháp của phiên bản cũ tiếp tục mất hiệu lực.
+3. Theo phương án đang đề xuất, worker chỉ xếp tin mới kể từ mốc bật lại. Chính sách xử lý tin tồn cần được chủ dự án xác nhận.
+
+**Luồng thay thế và ngoại lệ**
+
+Bước 1 · Từ chối tài khoản chỉ có quyền configure. Nếu trạng thái đã thay đổi từ lúc mở tab, yêu cầu tải lại hội thoại.
+
+**Tiêu chí nghiệm thu**
+
+| Cho trước | Khi | Thì |
+| --- | --- | --- |
+| Lan và Minh đều đã dừng trên cùng Page | Chủ Page bật lại cho Lan | Chỉ Lan được bật lại. Bản nháp cũ của Lan không được gửi. |
+| Người có grant configure mở được hộp thư | Gọi trực tiếp API bật lại | Server từ chối và hội thoại vẫn dừng. |
+
+**Các quyết định còn mở của nhóm UC-10D–H**
+
+Cần chốt việc dùng chung agent giữa các Page có chính sách khác nhau, các tín hiệu nghiệp vụ tự dừng, kênh nhân viên trả lời và cách nhận biết tiếp quản, trường thông tin khách gửi vào nhóm Zalo, điều kiện bật lại và cách xử lý tin tồn. Cần kiểm chứng khả năng gửi vào nhóm Zalo đích bằng cấu hình thực tế.
 
 ## 11 · Nhận lượt, lập kế hoạch, phát tiến độ và hủy
 
