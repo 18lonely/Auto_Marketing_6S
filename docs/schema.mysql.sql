@@ -210,6 +210,8 @@ CREATE TABLE runs (
     webhook_event_id BIGINT UNSIGNED,
     snapshot JSON NOT NULL,
     status ENUM('queued','running','waiting_resource','waiting_approval','succeeded','failed','expired','cancelled','reconcile') NOT NULL,
+    tool_call_limit INT UNSIGNED NOT NULL,
+    tool_calls_used INT UNSIGNED NOT NULL DEFAULT 0,
     last_seq BIGINT UNSIGNED NOT NULL DEFAULT 0,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     finished_at DATETIME(6),
@@ -223,6 +225,7 @@ CREATE TABLE runs (
     UNIQUE (initiator_id, request_key),
     UNIQUE (schedule_id, scheduled_for),
     UNIQUE (workflow_id, webhook_event_id),
+    CHECK (tool_calls_used <= tool_call_limit),
     INDEX (status, created_at),
     CHECK ((trigger_kind = 'manual' AND request_key IS NOT NULL AND schedule_id IS NULL AND scheduled_for IS NULL AND webhook_event_id IS NULL) OR (trigger_kind = 'schedule' AND request_key IS NULL AND schedule_id IS NOT NULL AND scheduled_for IS NOT NULL AND webhook_event_id IS NULL) OR (trigger_kind IN ('comment','message') AND request_key IS NULL AND schedule_id IS NULL AND scheduled_for IS NULL AND webhook_event_id IS NOT NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;

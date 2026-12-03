@@ -143,6 +143,8 @@ erDiagram
         bigint revision_id
         varchar cli_version
         varchar model
+        int tool_call_limit
+        int tool_calls_used
     }
     run_steps {
         bigint id PK
