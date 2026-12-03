@@ -26,14 +26,42 @@ pub(super) async fn login(
     body: Result<Json<Credentials>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let Json(credentials) = body?;
+    let mut tx = db.begin().await?;
     let row = sqlx::query("SELECT id,password_hash FROM users WHERE email=?")
-        .bind(credentials.email)
-        .fetch_optional(&db)
+        .bind(&credentials.email)
+        .fetch_optional(tx.as_mut())
         .await?;
     let user = row
         .as_ref()
         .map(|r| r.try_get::<u64, _>("id"))
         .transpose()?;
+    // Bound the storage used by unknown addresses separately from real accounts.
+    let bucket = match user {
+        Some(id) => id,
+        None => {
+            let digest = Sha256::digest(credentials.email.as_bytes());
+            u64::from(u16::from_be_bytes([digest[0], digest[1]]))
+        }
+    };
+    sqlx::query("INSERT INTO login_windows(known_account,bucket,window_start,attempts) VALUES(?,?,UTC_TIMESTAMP(),1)
+        ON DUPLICATE KEY UPDATE
+        attempts=IF(window_start <= UTC_TIMESTAMP()-INTERVAL 1 MINUTE,1,LEAST(attempts+1,11)),
+        window_start=IF(window_start <= UTC_TIMESTAMP()-INTERVAL 1 MINUTE,UTC_TIMESTAMP(),window_start)")
+        .bind(user.is_some()).bind(bucket).execute(tx.as_mut()).await?;
+    let attempts: u8 =
+        sqlx::query_scalar("SELECT attempts FROM login_windows WHERE known_account=? AND bucket=?")
+            .bind(user.is_some())
+            .bind(bucket)
+            .fetch_one(tx.as_mut())
+            .await?;
+    tx.commit().await?;
+    if attempts > 10 {
+        return Err(ApiError(
+            StatusCode::TOO_MANY_REQUESTS,
+            "login_limit",
+            "Try again later",
+        ));
+    }
     // Run the same password verification for an unregistered email.
     let hash=row.map(|r|r.try_get::<String,_>("password_hash")).transpose()?.unwrap_or_else(||
         "$argon2id$v=19$m=19456,t=2,p=1$YXV0b21hcmtldGluZw$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_owned());

@@ -74,4 +74,12 @@ Bộ thử dùng hai Page giả có cùng mã sản phẩm, hai tệp SQLite t�
 | Tìm vị trí mã nguồn, bản build và dữ liệu trên server | [Cấu trúc dự án](docs/project-structure.md) |
 | Xem thứ tự triển khai và phần còn chờ nghiệm thu | [Lộ trình](docs/roadmap.md) · [Kết quả kiểm thử](docs/agent-acceptance.md) |
 
+### Triển khai HTTPS và đo tải Messenger
+
+1. Với database đã có dữ liệu, chạy [migration bộ đếm đăng nhập](docs/migrations/001-login-windows.sql) một lần trước khi cập nhật web. Database mới đã có bảng này trong lược đồ khởi tạo.
+2. [Cấu hình nginx](deploy/nginx.conf) dành cho proxy chạy cùng máy với web. Thay hai tên miền mẫu, đặt chứng chỉ TLS và khóa tương ứng trong thư mục `certs` cạnh file cấu hình, rồi kiểm tra bằng `nginx -t` trước khi nạp. Host Meta chỉ chuyển tiếp webhook. Host vận hành yêu cầu chứng chỉ khách do CA nội bộ trong `operator-ca.crt` cấp, sau đó người dùng đăng nhập vào ứng dụng. Cấp chứng chỉ riêng cho từng người vận hành và cấu hình danh sách thu hồi của CA khi triển khai.
+3. Cấu hình này giả định nginx trực tiếp nhận IP khách. Proxy cho phép trung bình 10 yêu cầu đăng nhập/phút/IP và một nhóm 5 yêu cầu vượt tốc độ tức thời. Web cho phép 10 lần thử/tài khoản trong cửa sổ 60 giây, dùng chung qua MySQL. Cấp bí mật Meta cho web và token thông báo Zalo cho worker gửi thông báo qua cấu hình dịch vụ. Khi thay token, khởi động lại tiến trình liên quan rồi kiểm tra bằng Page và người nhận thử nghiệm.
+4. Đặt `AUTOMARKETING_WEB_DB_CONNECTIONS` và `AUTOMARKETING_WORKER_DB_CONNECTIONS` theo số kết nối dành cho **mỗi tiến trình** (mặc định 10). Scheduler dùng một kết nối. Khi thêm bản sao, cộng hạn mức của tất cả tiến trình và dành kết nối cho quản trị, sao lưu cùng các tác vụ khác. Có thể thêm web trên cổng loopback thứ hai vào nhóm `upstream` sau khi kiểm tra khả năng tiếp nhận request của tiến trình đó.
+5. Để đo lại, trỏ `AUTOMARKETING_MYSQL_TEST_URL` tới database **trống**, tên bắt đầu bằng `automarketing_test_`. Bật `AUTOMARKETING_POOL_TIMING=1` cho lần đo, chạy `cargo test --test mysql_approval approval_and_crash_recovery -- --ignored --nocapture`. Test dùng Node, webhook ký bằng khóa fixture và bộ gửi giả lập. Kết quả gồm p95 của webhook theo kích thước lô, xem và gửi quyết định, thời gian lấy kết nối cho từng lượt ghi inbox (µs), số sự kiện còn chờ và tuổi sự kiện cũ nhất khi kết thúc. Bỏ biến timing sau khi đo.
+
 **Chủ sở hữu dự án** · Haiyan

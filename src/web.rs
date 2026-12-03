@@ -1,5 +1,5 @@
-mod meta;
 mod messenger_test;
+mod meta;
 mod sessions;
 
 use crate::messenger::dispatch::approval::{Decision, DecisionResult, decide};
@@ -40,9 +40,12 @@ pub fn router(pool: MySqlPool) -> Router {
         .layer(DefaultBodyLimit::max(16384))
         .route("/webhooks/meta",get(meta::verify).post(meta::receive).layer(DefaultBodyLimit::max(2*1024*1024)))
         .layer(axum::middleware::map_response(
-            |mut res: Response| async move {
+            |axum::extract::OriginalUri(uri): axum::extract::OriginalUri, mut res: Response| async move {
+                let cache = if (res.status().is_success() || res.status() == StatusCode::NOT_MODIFIED) && versioned_asset(uri.path()) {
+                    "public, max-age=31536000, immutable"
+                } else { "no-store" };
                 res.headers_mut()
-                    .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+                    .insert(header::CACHE_CONTROL, cache.parse().unwrap());
                 res.headers_mut().insert(header::REFERRER_POLICY,"no-referrer".parse().unwrap());
                 res.headers_mut().insert(header::CONTENT_SECURITY_POLICY,
                     "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'".parse().unwrap());
@@ -50,6 +53,22 @@ pub fn router(pool: MySqlPool) -> Router {
             },
         ))
         .with_state(pool)
+}
+
+fn versioned_asset(path: &str) -> bool {
+    let Some(file) = path.strip_prefix("/assets/index-") else {
+        return false;
+    };
+    let Some(hash) = file
+        .strip_suffix(".js")
+        .or_else(|| file.strip_suffix(".css"))
+    else {
+        return false;
+    };
+    hash.len() == 8
+        && hash
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
 }
 
 struct ApiError(StatusCode, &'static str, &'static str);

@@ -1,5 +1,5 @@
+use automarketing::storage::service_pool;
 use automarketing::zalo::ZaloNotifier;
-use sqlx::MySqlPool;
 use std::time::Duration;
 
 #[tokio::main]
@@ -10,7 +10,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         [mode] if mode == "--recovery-only" => None,
         _ => return Err("Usage: worker [--recovery-only]".into()),
     };
-    let db = MySqlPool::connect(&std::env::var("AUTOMARKETING_DATABASE_URL")?).await?;
+    let db = service_pool("AUTOMARKETING_WORKER_DB_CONNECTIONS").await?;
     let work = async {
         loop {
             let recovered = match automarketing::messenger::recovery::flag_abandoned_send(&db).await

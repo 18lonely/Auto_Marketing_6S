@@ -1,5 +1,5 @@
 //! Ingestion after signature verification and Page mapping by the webhook adapter.
-use sqlx::{MySqlPool, Row};
+use sqlx::{Connection, MySqlPool, Row};
 
 pub struct CustomerMessage<'a> {
     pub page_id: u64,
@@ -24,7 +24,12 @@ pub async fn record_customer_message(
             "invalid Messenger identifiers".into(),
         ));
     }
-    let mut tx = pool.begin().await?;
+    let start = std::time::Instant::now();
+    let mut conn = pool.acquire().await?;
+    if std::env::var_os("AUTOMARKETING_POOL_TIMING").is_some() {
+        eprintln!("inbox_pool_wait_us={}", start.elapsed().as_micros());
+    }
+    let mut tx = conn.begin().await?;
     let conversation = sqlx::query(
         "INSERT INTO messenger_conversations(page_id,psid) VALUES(?,?)
         ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)",

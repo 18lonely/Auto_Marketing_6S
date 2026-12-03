@@ -445,6 +445,12 @@ async fn http_decisions(db: &MySqlPool) -> sqlx::Result<()> {
         .status()
         .unwrap();
     assert!(result.success());
+    let (received, age_ms): (i64, i64) = sqlx::query_as("SELECT COUNT(*),
+        CAST(COALESCE(TIMESTAMPDIFF(MICROSECOND, MIN(received_at),UTC_TIMESTAMP(6)) DIV 1000,0) AS SIGNED)
+        FROM webhook_events WHERE event_key LIKE 'load-%' AND status='pending'")
+        .fetch_one(db).await?;
+    assert_eq!(received, 50);
+    println!("pending_events={received} oldest_pending_ms={age_ms}");
     let sends: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM messenger_messages WHERE run_id=? AND author='agent'",
     )

@@ -30,6 +30,14 @@ CREATE TABLE invitations (
     UNIQUE (pending_email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
 
+CREATE TABLE login_windows (
+    known_account BOOLEAN NOT NULL,
+    bucket BIGINT UNSIGNED NOT NULL,
+    window_start DATETIME NOT NULL,
+    attempts TINYINT UNSIGNED NOT NULL,
+    PRIMARY KEY (known_account, bucket)
+) ENGINE=InnoDB;
+
 CREATE TABLE sessions (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     user_id BIGINT UNSIGNED NOT NULL,
