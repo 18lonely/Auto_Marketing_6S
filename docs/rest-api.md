@@ -4,6 +4,8 @@
 
 ## Phiên và dữ liệu cho các màn hình React
 
+Binary `web` đã triển khai các endpoint phiên và duyệt Messenger. `POST /sessions` nhận `email` và `password`, kiểm hash Argon2 và cấp phiên 8 giờ. `GET /approvals/{id}` trả `id`, `revision`, `status`, `expires_at`, `page`, `conversation_id` và `text`. Body quyết định gồm `decision` (`approve` hoặc `reject`), `revision` và `token` (32 byte dạng hex). `DELETE /sessions/current` thu hồi phiên và xóa cookie.
+
 Sau đăng nhập và khi tải lại trang cần xác thực, React gọi `GET /api/v1/sessions/current`. Phản hồi `200` gồm `user` (ID, email, role) và `csrf_token`, với `Cache-Control: no-store`. React giữ token CSRF trong bộ nhớ và gửi header `X-CSRF-Token` cho yêu cầu ghi dùng cookie phiên. Khi nhận `401`, giao diện yêu cầu đăng nhập tại trang đang mở rồi đọc lại dữ liệu theo phiên mới. Với `403`, hiển thị lý do API trả về.
 
 | Trang React | Dữ liệu và thao tác chính dưới `/api/v1` | Quyền |

@@ -163,6 +163,7 @@ async fn approval_and_crash_recovery() -> sqlx::Result<()> {
         terminal_case(&pool, case).await?;
     }
     scheduler_restarts(&pool).await?;
+    http_decisions(&pool).await?;
     Ok(())
 }
 
@@ -353,4 +354,58 @@ async fn scheduler_restarts(db: &MySqlPool) -> sqlx::Result<()> {
     make_due(db, c).await?;
     let _restarted = Scheduler::start();
     wait_for_expiry(db, c, run_c).await
+}
+
+async fn http_decisions(db: &MySqlPool) -> sqlx::Result<()> {
+    use argon2::{Argon2, PasswordHasher, password_hash::SaltString};
+    let salt = SaltString::generate(&mut rand::rngs::OsRng);
+    let hash = Argon2::default()
+        .hash_password(b"approval-test-password", &salt)
+        .unwrap()
+        .to_string();
+    sqlx::query("UPDATE users SET password_hash=? WHERE id IN (1,2)")
+        .bind(hash)
+        .execute(db)
+        .await?;
+    let (approve, run, _, a) = waiting_case(db, "http-approved").await?;
+    let (reject, _, _, b) = waiting_case(db, "http-rejected").await?;
+    let (expired, _, _, c) = waiting_case(db, "http-expired").await?;
+    make_due(db, expired).await?;
+    let result = Command::new("node")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/web_approval.mjs"
+        ))
+        .arg(env!("CARGO_BIN_EXE_web"))
+        .arg(approve.to_string())
+        .arg(hex::encode(a))
+        .arg(reject.to_string())
+        .arg(hex::encode(b))
+        .arg(expired.to_string())
+        .arg(hex::encode(c))
+        .env(
+            "AUTOMARKETING_DATABASE_URL",
+            std::env::var("AUTOMARKETING_MYSQL_TEST_URL").unwrap(),
+        )
+        .status()
+        .unwrap();
+    assert!(result.success());
+    let sends: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM messenger_messages WHERE run_id=? AND author='agent'",
+    )
+    .bind(run)
+    .fetch_one(db)
+    .await?;
+    assert_eq!(sends, 0);
+    assert_eq!(resume_reply(db, reject, no_send).await?, Dispatch::Blocked);
+    assert_eq!(
+        resume_reply(db, approve, |msg| async move {
+            assert_eq!(msg.text, "pending reply");
+            assert_eq!(msg.psid, b"http-approved");
+            Some(b"http-ok".to_vec())
+        })
+        .await?,
+        Dispatch::Accepted
+    );
+    Ok(())
 }

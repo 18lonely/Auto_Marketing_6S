@@ -1,5 +1,5 @@
 //! Admission for webhook-triggered Messenger replies.
-mod approval;
+pub(crate) mod approval;
 use crate::storage::reserve_tool_call;
 pub use approval::{
     approve_reply, expire_next_reply, reject_reply, request_approval, resume_reply, revise_reply,

@@ -158,7 +158,7 @@ pub async fn approve_reply(
     actor: u64,
     link_secret: &[u8; 32],
 ) -> sqlx::Result<bool> {
-    decide(pool, approval, actor, link_secret, Decision::Approve).await
+    worker_decision(pool, approval, actor, link_secret, Decision::Approve).await
 }
 
 pub async fn reject_reply(
@@ -167,16 +167,25 @@ pub async fn reject_reply(
     actor: u64,
     link_secret: &[u8; 32],
 ) -> sqlx::Result<bool> {
-    decide(pool, approval, actor, link_secret, Decision::Reject).await
+    worker_decision(pool, approval, actor, link_secret, Decision::Reject).await
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Decision {
+#[derive(Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Decision {
     Approve,
     Reject,
 }
 
-async fn decide(
+#[derive(PartialEq)]
+pub(crate) enum DecisionResult {
+    Created,
+    Replayed,
+    Denied,
+    Conflict,
+}
+
+async fn worker_decision(
     pool: &MySqlPool,
     approval: u64,
     actor: u64,
@@ -184,30 +193,60 @@ async fn decide(
     decision: Decision,
 ) -> sqlx::Result<bool> {
     let mut tx = pool.begin().await?;
-    let row=sqlx::query("SELECT a.status,s.id AS step_id,s.status AS step_status,r.id AS run_id,r.status AS run_status FROM approvals a
-        JOIN run_steps s ON s.id=a.step_id AND s.revision=a.revision AND s.action='messenger_reply' AND s.payload=a.content_snapshot
+    let result = decide(&mut tx, approval, actor, link_secret, None, decision).await?;
+    tx.commit().await?;
+    Ok(matches!(
+        result,
+        DecisionResult::Created | DecisionResult::Replayed
+    ))
+}
+
+pub(crate) async fn decide(
+    tx: &mut Transaction<'_, MySql>,
+    approval: u64,
+    actor: u64,
+    link_secret: &[u8; 32],
+    revision: Option<u32>,
+    decision: Decision,
+) -> sqlx::Result<DecisionResult> {
+    let row=sqlx::query("SELECT (s.payload=a.content_snapshot) AS same_payload,a.status,a.revision,s.revision AS current_revision,s.id AS step_id,s.status AS step_status,r.id AS run_id,r.status AS run_status FROM approvals a
+        JOIN run_steps s ON s.id=a.step_id AND s.action='messenger_reply'
         JOIN runs r ON r.id=s.run_id JOIN workflows w ON w.id=r.workflow_id AND w.approver_id=a.approver_id
-        JOIN pages p ON p.id=w.page_id
+        JOIN pages p ON p.id=w.page_id AND p.meta_page_id=a.content_snapshot->>'$.draft.page'
         LEFT JOIN resource_grants g ON g.page_id=p.id AND g.grantee_id=a.approver_id AND g.permission='approve'
         WHERE a.id=? AND a.approver_id=? AND a.token_hash=UNHEX(SHA2(?,256))
         AND (p.owner_id=a.approver_id OR g.id IS NOT NULL) FOR UPDATE")
         .bind(approval).bind(actor).bind(link_secret.as_slice()).fetch_optional(tx.as_mut()).await?;
-    let Some(row) = row else { return Ok(false) };
+    let Some(row) = row else {
+        return Ok(DecisionResult::Denied);
+    };
+    let stored: u32 = row.try_get("revision")?;
+    if !row.try_get::<bool, _>("same_payload")?
+        || revision.is_some_and(|expected| expected != stored)
+        || stored != row.try_get::<u32, _>("current_revision")?
+    {
+        return Ok(DecisionResult::Conflict);
+    }
+
     let target = match decision {
         Decision::Approve => "approved",
         Decision::Reject => "rejected",
     };
     let status: String = row.try_get("status")?;
     if status != "pending" {
-        return Ok(status == target);
+        return Ok(if status == target {
+            DecisionResult::Replayed
+        } else {
+            DecisionResult::Conflict
+        });
     }
     if row.try_get::<String, _>("step_status")? != "waiting"
         || row.try_get::<String, _>("run_status")? != "waiting_approval"
     {
-        return Ok(false);
+        return Ok(DecisionResult::Conflict);
     }
-    if decision == Decision::Approve && checked(&mut tx, approval).await?.is_none() {
-        return Ok(false);
+    if decision == Decision::Approve && checked(tx, approval).await?.is_none() {
+        return Ok(DecisionResult::Conflict);
     }
     let updated = sqlx::query(
         "UPDATE approvals SET status=?,decided_at=UTC_TIMESTAMP(6)
@@ -219,11 +258,11 @@ async fn decide(
     .await?
     .rows_affected();
     if updated != 1 {
-        return Ok(false);
+        return Ok(DecisionResult::Conflict);
     }
     if decision == Decision::Reject {
         end_wait(
-            &mut tx,
+            tx,
             row.try_get("run_id")?,
             row.try_get("step_id")?,
             approval,
@@ -232,8 +271,7 @@ async fn decide(
         )
         .await?;
     }
-    tx.commit().await?;
-    Ok(true)
+    Ok(DecisionResult::Created)
 }
 
 // Caller holds the current waiting step and run under a row lock.

@@ -2,7 +2,7 @@
 
 [Kiến trúc nguồn](../architectures.md) · [Use case](use-cases.md) · [ERD](erd.md) · [Schema MySQL](schema.mysql.sql)
 
-Thiết kế triển khai trên một Windows Server cho khoảng 20 thành viên và 20 profile. Cây dưới đây là bố cục đề xuất cho giai đoạn viết ứng dụng. Cargo package hiện có module quyết định trả lời Messenger và harness tích hợp. Binary `scheduler` đã chạy vòng quét hạn duyệt Messenger. Hai binary `web` và `worker` còn trong kế hoạch triển khai.
+Thiết kế triển khai trên một Windows Server cho khoảng 20 thành viên và 20 profile. Cây dưới đây là bố cục đề xuất cho giai đoạn viết ứng dụng. Cargo package hiện có module quyết định trả lời Messenger và harness tích hợp. Binary `scheduler` đã chạy vòng quét hạn duyệt Messenger. Binary `web` phục vụ API phiên và duyệt Messenger. Binary `worker` còn trong kế hoạch triển khai.
 
 ```text
 AutoMarketing/
