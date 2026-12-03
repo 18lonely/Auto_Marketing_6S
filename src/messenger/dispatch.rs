@@ -13,7 +13,7 @@ pub struct DraftContext {
     run: u64,
     conversation: u64,
     revision_id: u64,
-    policy_mode: String,
+    pub(super) policy_mode: String,
     approver_id: Option<u64>,
     conversation_version: u64,
     route_version: u64,
@@ -88,6 +88,18 @@ pub(super) async fn current(
     if unresolved {
         return Ok(None);
     }
+    let latest_input = latest.try_get("id")?;
+    let proof: Option<String> = sqlx::query_scalar("SELECT CAST(payload->>'$.source_proof' AS CHAR CHARACTER SET utf8mb4)
+        FROM run_steps WHERE run_id=? AND action='messenger_draft' AND status='succeeded' AND payload->>'$.source_proof' IS NOT NULL")
+        .bind(run).fetch_optional(tx.as_mut()).await?;
+    if let Some(proof) = proof {
+        let Some((_, prepared)) = prepare_input(tx, run, latest_input).await? else {
+            return Ok(None);
+        };
+        if prepared.fingerprint()? != proof {
+            return Ok(None);
+        }
+    }
     Ok(Some(DraftContext {
         run,
         conversation,
@@ -96,7 +108,7 @@ pub(super) async fn current(
         approver_id: row.try_get("approver_id")?,
         conversation_version: row.try_get("conversation_version")?,
         route_version: row.try_get("route_version")?,
-        latest_input: latest.try_get("id")?,
+        latest_input,
         page: row.try_get("meta_page_id")?,
         psid: row.try_get("psid")?,
     }))
@@ -114,43 +126,76 @@ pub async fn assess_draft(
     pool: &MySqlPool,
     run: u64,
 ) -> sqlx::Result<Option<(DraftContext, super::assessment::Assessment)>> {
+    Ok(assess_with_proof(pool, run, None)
+        .await?
+        .map(|(draft, result, _)| (draft, result)))
+}
+
+async fn prepare_input(
+    tx: &mut Transaction<'_, MySql>,
+    run: u64,
+    input: u64,
+) -> sqlx::Result<Option<(String, super::assessment::Prepared)>> {
+    let row = sqlx::query(
+        "SELECT c.page_id,CAST(m.content->>'$.text' AS CHAR CHARACTER SET utf8mb4) AS question
+        FROM messenger_messages m JOIN messenger_conversations c ON c.id=m.conversation_id
+        WHERE m.id=? AND JSON_TYPE(m.content->'$.text')='STRING'",
+    )
+    .bind(input)
+    .fetch_optional(tx.as_mut())
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    let question: String = row.try_get("question")?;
+    let prepared =
+        super::assessment::prepare(tx, row.try_get("page_id")?, Some(run), &question, "").await?;
+    Ok(prepared.map(|p| (question, p)))
+}
+
+pub(super) async fn assess_with_proof(
+    pool: &MySqlPool,
+    run: u64,
+    generation: Option<&[u8; 16]>,
+) -> sqlx::Result<Option<(DraftContext, super::assessment::Assessment, String)>> {
     let mut tx = pool.begin().await?;
+    if let Some(generation) = generation {
+        let held: Option<u64> = sqlx::query_scalar(
+            "SELECT id FROM worker_leases WHERE run_id=?
+            AND kind='slot' AND generation=? AND expires_at>UTC_TIMESTAMP(6) FOR UPDATE",
+        )
+        .bind(run)
+        .bind(generation.as_slice())
+        .fetch_optional(tx.as_mut())
+        .await?;
+        if held.is_none() {
+            return Ok(None);
+        }
+    }
     let Some(draft) = current(&mut tx, run, "running").await? else {
         return Ok(None);
     };
     if !reserve_tool_call(&mut tx, run).await? {
         return Ok(None);
     }
-    let row = sqlx::query(
-        "SELECT c.page_id,CAST(m.content->>'$.text' AS CHAR CHARACTER SET utf8mb4) AS question
-        FROM messenger_messages m JOIN messenger_conversations c ON c.id=m.conversation_id
-        WHERE m.id=? AND JSON_TYPE(m.content->'$.text')='STRING'",
-    )
-    .bind(draft.latest_input)
-    .fetch_optional(tx.as_mut())
-    .await?;
-    let Some(row) = row else { return Ok(None) };
-    let page = row.try_get("page_id")?;
-    let question = row.try_get("question")?;
-    let prepared = super::assessment::prepare(&mut tx, page, Some(run), question, "").await?;
+    let prepared = prepare_input(&mut tx, run, draft.latest_input).await?;
     tx.commit().await?;
-    let Some(prepared) = prepared else {
+    let Some((question, prepared)) = prepared else {
         return Ok(None);
     };
+    let proof = prepared.fingerprint()?;
     if prepared.inference.is_none() {
-        return Ok(Some((draft, prepared.assessment)));
+        return Ok(Some((draft, prepared.assessment, proof)));
     }
-    let outcome = prepared.generate(question, "").await;
+    let outcome = prepared.generate(&question, "").await;
     let mut tx = pool.begin().await?;
     if current(&mut tx, run, "running").await?.as_ref() != Some(&draft) {
         return Ok(None);
     }
-    let latest = super::assessment::prepare(&mut tx, page, Some(run), question, "").await?;
-    if latest.as_ref() != Some(&prepared) {
+    let latest = prepare_input(&mut tx, run, draft.latest_input).await?;
+    if latest.as_ref().map(|(_, p)| p) != Some(&prepared) {
         return Ok(None);
     }
     tx.commit().await?;
-    Ok(Some((draft, prepared.finish(outcome))))
+    Ok(Some((draft, prepared.finish(outcome), proof)))
 }
 
 /// The transfer of send authority is the commit of the sending record. Only
@@ -323,6 +368,14 @@ pub(super) async fn finish_in_tx(
             .bind(run)
             .execute(finish.as_mut())
             .await?;
+    }
+    if result == Dispatch::Accepted {
+        let managed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM run_steps WHERE run_id=?
+            AND action='messenger_draft' AND status='succeeded' AND payload->>'$.source_proof' IS NOT NULL)")
+            .bind(run).fetch_one(finish.as_mut()).await?;
+        if managed {
+            super::executor::finish(finish, run, "succeeded", "messenger_reply_accepted").await?;
+        }
     }
     Ok(result)
 }

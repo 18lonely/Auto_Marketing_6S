@@ -305,6 +305,7 @@ async fn end_wait(
     .bind(run)
     .execute(tx.as_mut())
     .await?;
+    crate::messenger::executor::requeue_followups(tx, run).await?;
     sqlx::query("UPDATE messenger_conversations SET active_run_id=NULL WHERE active_run_id=?")
         .bind(run)
         .execute(tx.as_mut())

@@ -60,6 +60,9 @@ fn loopback(url: &Url) -> bool {
 }
 
 impl ZaloNotifier {
+    pub fn approval_key(&self) -> &LinkKey {
+        &self.key
+    }
     pub fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
         let key = LinkKey::from_hex(&std::env::var("AUTOMARKETING_APPROVAL_KEY")?)?;
         let public_origin = Url::parse(&std::env::var("AUTOMARKETING_PUBLIC_ORIGIN")?)?;

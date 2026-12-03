@@ -86,6 +86,10 @@ Bộ thử dùng hai Page giả có cùng mã sản phẩm, hai tệp SQLite t�
 
 `p95_ms` tính từ lúc MySQL ghi nhận biên nhận đến lần đầu bài đo quan sát thấy trạng thái đã xử lý, lấy mẫu cách nhau khoảng 10 ms. `drain_ms` tính từ lúc khởi động worker đến khi quan sát đủ 64 kết quả. Bài thử chạy worker ở chế độ `--recovery-only`, chỉ đối soát và phục hồi.
 
-Với worker chạy bình thường, dùng `cargo test --test mysql_messenger_admission -- --ignored --nocapture` trên một database thử trống riêng để đo từ webhook đầu tiên đến lúc đầu vào đã sẵn sàng cho bước soạn nháp. Hai worker cùng nhận việc, cố định revision của agent, gộp các tin cùng hội thoại và cập nhật đầu vào khi có tin mới. Run ở trạng thái `queued` với bước `messenger_draft` chờ thực thi. Mỗi run mới dành hai lượt gọi tool cho đánh giá và gửi.
+Với worker chạy bình thường, dùng `cargo test --test mysql_messenger_admission -- --ignored --nocapture` trên một database thử trống riêng để đo từ webhook đầu tiên đến lúc đầu vào đã sẵn sàng cho bước soạn nháp. Hai worker cùng nhận việc, cố định revision của agent và gộp các tin cùng hội thoại. Mỗi run mới dành hai lượt gọi tool cho đánh giá và gửi.
+
+**Chạy đến bộ nhận Messenger cục bộ.** Đặt `AUTOMARKETING_MESSENGER_MOCK_ADDR` trên worker thành địa chỉ IP loopback và cổng của bộ nhận thử. Worker gửi `POST /messages` với `message_id`, `page`, `psid` (mảng byte) và `text`. Bộ nhận trả JSON có `message_id` dạng chuỗi. Worker lấy slot theo `settings.max_parallel`, đánh giá nguồn, thực hiện chính sách duyệt của workflow và đóng run khi có biên nhận. Khi kết quả gửi chưa rõ, worker giữ run ở `reconcile` để chờ bằng chứng từ webhook. Khi bỏ biến địa chỉ, worker dừng ở hàng đợi soạn nháp.
+
+Chạy `cargo test --locked --test mysql_messenger_executor -- --ignored --nocapture` với một database thử trống riêng để kiểm toàn luồng, gồm hai worker, Messenger và Zalo giả, quyết định duyệt qua API, bàn giao, tin đến trong khi chờ duyệt và khởi động lại sau khi mất biên nhận. Bài thử tự mở các cổng loopback. Để đo với E5 và Qwen thật, đặt thêm `AUTOMARKETING_EVAL_MODEL`, `AUTOMARKETING_EMBED_ADDR` và `AUTOMARKETING_CHAT_ADDR` theo [cấu hình model cục bộ](docs/agent-acceptance.md).
 
 **Chủ sở hữu dự án** · Haiyan

@@ -164,13 +164,18 @@ pub(crate) async fn prepare(
     Ok(Some(Prepared::exact(result)))
 }
 
-#[derive(PartialEq)]
+#[derive(PartialEq, Serialize)]
 pub(crate) struct Prepared {
     pub assessment: Assessment,
     pub inference: Option<(String, Vec<Passage>)>,
 }
 
 impl Prepared {
+    pub(crate) fn fingerprint(&self) -> sqlx::Result<String> {
+        use sha2::{Digest, Sha256};
+        let bytes = serde_json::to_vec(self).map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
+        Ok(hex::encode(Sha256::digest(bytes)))
+    }
     fn exact(assessment: Assessment) -> Self {
         Self {
             assessment,

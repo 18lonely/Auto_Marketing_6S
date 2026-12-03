@@ -2,6 +2,7 @@
 
 pub mod dispatch;
 pub mod admission;
+pub mod executor;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Route<'a> {

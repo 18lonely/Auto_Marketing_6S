@@ -11,6 +11,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => return Err("Usage: worker [--recovery-only]".into()),
     };
     let db = service_pool("AUTOMARKETING_WORKER_DB_CONNECTIONS").await?;
+    let executor = if notifier.is_some() {
+        automarketing::messenger::executor::Executor::from_env()?
+    } else {
+        None
+    };
     let work = async {
         loop {
             let recovered = match automarketing::messenger::recovery::flag_abandoned_send(&db).await
@@ -43,12 +48,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         false
                     }
                 };
+                let executed = if let Some(executor) = &executor {
+                    executor
+                        .tick(&db, notifier.approval_key())
+                        .await
+                        .unwrap_or_else(|_| {
+                            eprintln!("Messenger draft execution failed");
+                            false
+                        })
+                } else {
+                    false
+                };
                 match notifier.notify_one(&db).await {
                     Ok(true) => continue,
                     Ok(false) => {}
                     Err(_) => eprintln!("Approval notification database operation failed"),
                 }
-                if admitted || prepared {
+                if admitted || prepared || executed {
                     continue;
                 }
             }

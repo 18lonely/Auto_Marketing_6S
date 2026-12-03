@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{net::SocketAddrV4, time::Duration};
 
-#[derive(PartialEq)]
+#[derive(PartialEq, serde::Serialize)]
 pub(crate) struct Passage {
     pub id: u64,
     pub version: String,
