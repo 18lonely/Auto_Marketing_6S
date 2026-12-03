@@ -1,85 +1,88 @@
 ﻿# AutoMarketing
 
-AutoMarketing là ứng dụng web giúp đội marketing giao việc cho agent AI và quản lý hoạt động trên nhiều Facebook Page. Thành viên chọn Page, agent, nguồn kiến thức và chính sách duyệt cho từng quy trình. Khi xem lại một lượt chạy, họ có thể biết agent đã dùng nguồn nào, ai duyệt nội dung và Meta đã xác nhận kết quả gì.
+AutoMarketing giúp đội marketing quản lý nhiều Facebook Page và giao cho agent soạn nội dung từ kho kiến thức riêng. Phần có thể chạy thử hiện nay tập trung vào Messenger. Người phụ trách Page có thể thử câu trả lời, kiểm tra nguồn và duyệt bản nháp trước khi gửi cho khách.
 
-**Trạng thái hiện tại.** Phần có thể thử trong kho mã tập trung vào Messenger. Giao diện React đã có trang đăng nhập để duyệt tin nhắn và trang test câu trả lời theo Page. Phía Rust đã có xử lý phiên, duyệt bản nháp, nhận callback Meta, đối soát lệnh gửi và biên nhận giao/đọc. Các luồng này đã được kiểm thử trên Windows với dữ liệu mẫu. Việc kết nối Meta và Zalo thật trên domain triển khai còn chờ nghiệm thu. Các bộ tích hợp đăng bài, đăng reel và trả lời bình luận nằm trong lộ trình. [Kết quả kiểm thử và phạm vi đã nghiệm thu](docs/agent-acceptance.md)
+## <img src="docs/icons/inbox.svg" width="21" height="21" alt=""> Messenger hiện có
 
-## Đội marketing có thể làm gì theo thiết kế?
-
-| Nhóm tính năng | Công việc của người dùng |
+| Chức năng | Cách dùng và kết quả |
 | --- | --- |
-| Tài khoản và phân quyền | Quản trị viên mời thành viên qua Gmail SMTP. Thành viên kích hoạt bằng mã dùng một lần có thời hạn. Chủ tài nguyên cấp và thu hồi riêng quyền xem, chạy, sửa, duyệt và chia sẻ trên từng Page hoặc profile. |
-| Fanpage và profile trình duyệt | Kiểm tra token để đối chiếu đúng Page, xem khả năng thực hiện từng hành động và đổi token. Tạo profile trên web cho bước cần mở trình duyệt. Mỗi profile có dữ liệu phiên riêng trên server và chỉ một lượt chạy được giữ profile tại một thời điểm. |
-| Agent và kiến thức | Mỗi thành viên có thể tạo nhiều agent, chọn CLI, model, mức suy luận, skill, tool và MCP. Mỗi agent có cấu hình theo phiên bản và kho kiến thức riêng. Thiết kế RAG cục bộ hỗ trợ tìm trong tài liệu, chữ trên ảnh và đặc điểm hình ảnh, trả kết quả kèm nguồn. |
-| Quy trình và lịch chạy | Lưu prompt, agent, tài nguyên và chính sách duyệt thành workflow. Chạy thủ công, hẹn lịch theo múi giờ hoặc kích hoạt từ bình luận và tin nhắn. Mỗi lần kích hoạt tạo một lượt chạy riêng để theo dõi hoặc hủy. |
-| Duyệt trước khi gửi | Cho phép chạy ngay hoặc chỉ định người duyệt. Zalo gửi liên kết đến bản chờ duyệt trên web, hiển thị nội dung, đích gửi và hạn xử lý. Sửa nội dung cần duyệt lại. Hạn mặc định theo thiết kế là 30 phút và quản trị viên có thể điều chỉnh. |
-| Lịch sử và vận hành | Theo dõi từng bước theo thời gian thực, mở lại kết quả sau khi đóng tab, xem lỗi và bằng chứng theo quyền. Quản trị viên chỉnh số lượt chạy đồng thời. Worker phục hồi công việc và đối soát tác động chưa rõ kết quả sau sự cố. |
+| Thử câu trả lời | Mở `/messenger/tests`, đăng nhập bằng tài khoản có quyền thử trên Page, chọn Page rồi nhập câu hỏi và ngữ cảnh nếu cần. Màn hình cho biết agent sẽ trả lời gì hoặc vì sao cần bàn giao, kèm phiên bản agent và nguồn đã dùng. Phép thử không gửi tin cho khách. |
+| Duyệt bản nháp | Người được giao duyệt mở liên kết từ thông báo Zalo, đăng nhập và kiểm tra đích gửi cùng nội dung. Chọn **Duyệt** để cho phép gửi đúng phiên bản đó hoặc **Từ chối** để dừng bản nháp. Khi nội dung được sửa, bản mới cần được duyệt lại. |
+| Xử lý tin đến | Webhook tiếp nhận tin nhắn văn bản của khách. Hệ thống xếp tin theo từng cặp Page và người gửi, tính đến tin khách vừa bổ sung và kiểm tra bản nháp trước khi cấp lệnh gửi. |
+| Theo dõi tin đi | Hệ thống lưu mã tin nhắn khi Meta tiếp nhận. Hai mốc **đã giao** và **đã đọc** được cập nhật khi có biên nhận khớp với tin trong đúng hội thoại. |
+| Đối soát sau gián đoạn | Nếu worker dừng giữa lúc gửi, lệnh có kết quả chưa rõ được chuyển sang chờ đối soát. Hệ thống dùng bản sao tin đi do Meta gửi về để khớp Page, người nhận và nội dung, tránh gửi hai lần cho khách. |
 
-### Bốn hành động trên Facebook Page
+Các luồng trên đã được thử trên Windows với dữ liệu mẫu và dịch vụ mô phỏng. Việc nhận callback từ Page thật, giao thông báo qua bot Zalo thật và vận hành trên domain HTTPS triển khai còn chờ nghiệm thu. [Phạm vi kiểm thử và kết quả](docs/agent-acceptance.md)
 
-Các hành động dùng token của Page qua API chính thức của Meta. Worker kiểm lại quyền trên Page và điều kiện của hành động ngay trước khi gửi. Mỗi loại hành động có một tiêu chí riêng để người vận hành đọc đúng kết quả.
+## <img src="docs/icons/workflow.svg" width="21" height="21" alt=""> Các chức năng theo thiết kế
 
-| Hành động | Bằng chứng cần lưu |
+### Thành viên, Page và agent
+
+| Chức năng | Người dùng thực hiện việc gì? |
 | --- | --- |
-| Đăng bài | ID bài đăng và liên kết khi lấy được. |
-| Đăng reel | Video ID và trạng thái xuất bản cuối sau khi tải video. |
-| Trả lời công khai một bình luận | ID bình luận gốc và ID phản hồi để mở đúng cuộc trao đổi. |
-| Trả lời qua Messenger | Message ID khi Meta tiếp nhận. Sự kiện giao và đọc cập nhật các mốc tiếp theo. |
+| Tài khoản và phân quyền | Quản trị viên gửi lời mời qua Gmail SMTP. Thành viên kích hoạt tài khoản bằng mã dùng một lần. Chủ Page hoặc profile cấp và thu hồi riêng từng quyền xem, chạy, sửa, duyệt và chia sẻ. |
+| Quản lý Facebook Page | Chủ Page kiểm tra token để xác nhận đúng Page và biết token cho phép làm gì. Khi đổi token, hệ thống kiểm tra lại Page trước khi dùng thông tin mới. |
+| Profile trình duyệt | Thành viên chọn profile cho bước cần mở trình duyệt trên server. Mỗi profile giữ phiên đăng nhập riêng. Trong lúc một lượt chạy sử dụng profile, các lượt khác phải chờ. |
+| Cấu hình agent | Thành viên chọn CLI, model, mức suy luận, skill và công cụ cho từng agent. Cấu hình có phiên bản để khi xem lại một lượt chạy, người phụ trách biết agent đã dùng thiết lập nào. |
+| Kho kiến thức | Thành viên đưa tài liệu và hình ảnh vào kho riêng của agent. Thiết kế tìm kiếm cục bộ cho phép tra văn bản, chữ trên ảnh và đặc điểm hình ảnh, đồng thời trả về nguồn để người duyệt đối chiếu. |
 
-### Hộp thư Messenger, bàn giao và học từ hội thoại
+### Quy trình và hành động trên Page
 
-- **Trả lời đúng khách.** Chủ Page chọn agent và workflow trả lời. Hệ thống xếp tin theo cặp Page và người gửi, gom tin khách vừa bổ sung và kiểm lại bản nháp trước khi cấp lệnh gửi.
-- **Bàn giao cho nhân viên.** Theo thiết kế, khi cần người xử lý hoặc khi nhân viên trả lời từ hộp thư hay Meta Business Suite, bot tạm dừng trên hội thoại đó. Web lưu lịch sử và bot Zalo báo cho nhóm phụ trách Page. Hội thoại có thể bật lại theo hẹn hoặc do chủ Page chủ động bật.
-- **Học từ ca đã duyệt.** Người có quyền đánh giá chấm câu trả lời từ 1–10, ghi nhận xét và đề xuất bản sửa. Chủ Page chọn đáp án mẫu để đưa ca đó vào kho kiến thức của đúng agent.
-- **Test trước khi bật tự động.** Màn hình test nhận câu hỏi và ngữ cảnh mẫu, trả về bản trả lời hoặc quyết định bàn giao cùng nguồn và phiên bản đã dùng. Chế độ thử chỉ đọc dữ liệu và có thể chạy trên hai Page có cùng mã sản phẩm để kiểm tra cách ly kiến thức. [Kịch bản hộp thư và quyền theo vai trò](docs/use-cases.md)
+Một workflow lưu yêu cầu cho agent, Page đích, tài nguyên cần dùng và người duyệt. Thành viên có thể chạy thủ công, hẹn lịch theo múi giờ hoặc dùng bình luận và tin nhắn làm sự kiện kích hoạt. Mỗi lần kích hoạt tạo một lượt chạy có lịch sử riêng.
 
-## Kiến trúc hệ thống
+| Hành động | Kết quả dùng để kiểm tra |
+| --- | --- |
+| Đăng bài | Lưu ID bài và liên kết khi lấy được để mở lại bài trên đúng Page. |
+| Đăng reel | Lưu ID video và theo dõi trạng thái xuất bản sau bước tải lên. |
+| Trả lời bình luận | Lưu ID bình luận gốc cùng ID phản hồi để tìm lại câu trả lời công khai. |
+| Trả lời Messenger | Lưu ID tin nhắn và cập nhật biên nhận giao, đọc của hội thoại. |
 
-Thiết kế nhắm tới một Windows Server phục vụ khoảng 20 thành viên và 20 profile. Đây là quy mô mục tiêu. Ba tiến trình Rust dùng chung MySQL và có thể khởi động lại độc lập. Sơ đồ thể hiện luồng triển khai đích. [Thiết kế kiến trúc](architectures.md)
+Ba bộ tích hợp đăng bài, đăng reel và trả lời bình luận nằm trong lộ trình. Với quy trình cần duyệt, người phụ trách kiểm tra nội dung và đích gửi trước khi worker thực hiện hành động. Hạn duyệt mặc định theo thiết kế là 30 phút và quản trị viên có thể điều chỉnh. [Các giai đoạn triển khai](docs/roadmap.md)
+
+### Bàn giao hội thoại và theo dõi công việc
+
+- **Bàn giao cho nhân viên.** Khi khách cần người hỗ trợ hoặc nhân viên trực tiếp trả lời, bot tạm dừng ở hội thoại đó. Nhóm phụ trách nhận thông báo qua Zalo. Chủ Page có thể bật lại bot hoặc hẹn giờ tiếp tục.
+- **Dùng lại câu trả lời đã duyệt.** Người đánh giá chấm câu trả lời từ 1 đến 10, ghi nhận xét và đề xuất bản sửa. Chủ Page chọn đáp án mẫu để bổ sung vào kho kiến thức của agent phụ trách.
+- **Theo dõi lượt chạy.** Thành viên xem tiến độ từng bước, hủy lượt chạy hoặc mở lại lịch sử sau khi đóng tab. Lịch sử lưu lỗi, quyết định duyệt và bằng chứng của hành động. Quản trị viên đặt giới hạn số lượt chạy đồng thời.
+
+## <img src="docs/icons/architecture.svg" width="21" height="21" alt=""> Kiến trúc triển khai
+
+Thiết kế hướng tới một Windows Server phục vụ khoảng 20 thành viên và 20 profile trình duyệt. Đây là quy mô mục tiêu, còn cần kiểm thử tải trên máy triển khai. [Thiết kế kiến trúc](architectures.md)
 
 ```mermaid
 flowchart LR
-    UI["Giao diện React"] -->|"REST qua HTTPS"| Web["Web · Axum"]
+    UI["Giao diện React"] <-->|"REST và sự kiện SSE"| Web["Web · Axum"]
     Meta["Meta"] -->|"Webhook"| Web
-    Web -->|"Ghi yêu cầu, đọc trạng thái"| DB[("MySQL")]
-    Web -->|"Tiến độ qua SSE"| UI
+    Web <--> DB[("MySQL")]
     Scheduler["Scheduler"] -->|"Tạo lượt đến hạn"| DB
-    Worker["Worker"] <-->|"Nhận việc, lưu bước và bằng chứng"| DB
-    Worker --> Agent["CLI, công cụ và RAG cục bộ"]
-    Worker --> Browser["Profile trình duyệt trên server"]
-    Worker -->|"Hành động trên Page"| Meta
-    Worker -->|"Thông báo duyệt hoặc bàn giao"| Zalo["Zalo"]
+    Worker["Worker"] <-->|"Nhận việc và lưu kết quả"| DB
+    Worker --> Agent["CLI và kho kiến thức"]
+    Worker --> Browser["Profile trình duyệt"]
+    Worker -->|"Thực hiện hành động"| Meta
+    Worker -->|"Thông báo"| Zalo["Zalo"]
 ```
 
-- **Web tiếp nhận, worker thực thi.** Axum phục vụ bản build React/Vite, REST API và luồng sự kiện SSE trên cùng origin. Khi xếp hàng, hệ thống lưu bản chụp cấu hình của lượt chạy. Thành viên có thể đóng tab rồi mở lại, đọc trạng thái và nhận tiếp sự kiện từ số thứ tự cuối.
-- **MySQL điều phối công việc.** Khóa chống trùng gắn với yêu cầu chạy, mốc lịch hoặc sự kiện webhook. Worker giữ chỗ chạy và khóa profile khi cần. Khi chờ duyệt, worker trả tài nguyên để lượt khác tiếp tục. Quyết định duyệt gắn với người duyệt, đích gửi, nội dung và phiên bản cụ thể.
-- **Agent soạn, worker cấp lệnh gửi.** Agent đề xuất nội dung trong phạm vi dữ liệu đã cấp. Worker xác định đích từ workflow hoặc hội thoại và kiểm quyền trước tác động. Token tích hợp nằm phía server. Thiết kế có bộ tích hợp cho Codex CLI, Claude CLI và Antigravity CLI, với khả năng từng CLI cần được xác minh trên máy đích.
-- **Có dấu vết để phục hồi.** MySQL giữ trạng thái, sự kiện và tham chiếu bằng chứng. Thư mục ngoài repository chứa nguồn, chỉ mục, dữ liệu profile và tệp theo lượt chạy. Với Messenger, nếu worker dừng sau khi dịch vụ ngoài đã nhận tin, lệnh cần được đối soát với bằng chứng đúng Page và người nhận trước khi quyết định gửi lại.
-
-Ví dụ, một workflow có thể yêu cầu agent mở profile A để đọc mô tả sản phẩm nội bộ, soạn bài cho Page B rồi gửi liên kết duyệt qua Zalo. Worker trả khóa profile sau bước đọc. Khi người phụ trách duyệt đúng phiên bản, worker kiểm lại quyền trên Page B, đăng bằng token của Page và lưu ID bài vào lịch sử. [Luồng dữ liệu và điều kiện nghiệm thu](architectures.md)
+Web phục vụ giao diện và tiếp nhận yêu cầu. Scheduler tạo lượt chạy theo lịch. Worker gọi agent, quản lý profile và kiểm tra lại quyền trên Page trước khi gửi. Ba tiến trình Rust dùng chung MySQL để lưu trạng thái, quyết định duyệt và tham chiếu đến bằng chứng. Token tích hợp được giữ phía server.
 
 ## Chạy thử Messenger trên Windows
 
-Từ thư mục gốc, dùng Rust hỗ trợ edition 2024 và bộ công cụ build C/C++ cho MSVC, chạy bộ thử độc lập sau.
+Cài Rust hỗ trợ edition 2024 cùng bộ công cụ build C/C++ cho MSVC. Từ thư mục gốc của dự án, chạy bộ thử độc lập bằng lệnh sau.
 
 ```powershell
 cargo test --locked --test messenger_harness
 ```
 
-Bộ thử dùng hai Page giả có cùng SKU, hai tệp SQLite tạm và dịch vụ nhận tin mô phỏng. Các ca kiểm tra phạm vi truy xuất, quyền chọn hành động và người nhận, giới hạn gọi công cụ đồng thời và khả năng phục hồi sau khi worker dừng. Một ca phụ trợ được đánh dấu `ignored` vì ca phục hồi tự khởi chạy nó trong tiến trình riêng.
-
-Để kiểm tra sâu hơn, tài liệu nghiệm thu ghi cấu hình MySQL, các phép thử qua HTTP và trình duyệt, cùng kết quả chạy model cục bộ với câu hỏi tiếng Việt. Mốc tiếp theo còn gồm xác minh tích hợp trên Page thật, vòng đời lượt chạy và profile trên Windows Server, chất lượng trả lời do nhân viên đánh giá và tải vận hành. [Hướng dẫn chạy lại và kết quả đo](docs/agent-acceptance.md)
+Bộ thử dùng hai Page giả có cùng mã sản phẩm, hai tệp SQLite tạm và dịch vụ nhận tin mô phỏng. Các ca thử kiểm tra việc cách ly nguồn giữa hai Page, chọn đúng người nhận và phục hồi sau khi worker dừng. Một ca hiển thị `ignored` vì ca phục hồi tự gọi nó trong tiến trình riêng. Để thử giao diện duyệt và API với MySQL, xem [hướng dẫn nghiệm thu](docs/agent-acceptance.md).
 
 ## Tài liệu dự án
 
-| Tài liệu | Nội dung |
+| Khi cần | Tài liệu |
 | --- | --- |
-| [Kiến trúc hệ thống](architectures.md) | Phạm vi sản phẩm, trách nhiệm từng thành phần, ví dụ workflow và các quyết định còn mở. |
-| [Use case và luồng dữ liệu](docs/use-cases.md) | 15 nhóm nghiệp vụ, vai trò, luồng chính, ngoại lệ và điều kiện hoàn thành. |
-| [Hợp đồng REST API](docs/rest-api.md) | Phiên đăng nhập, tài nguyên, vòng đời run, SSE, hộp thư và mã lỗi. |
-| [Mô hình quan hệ](docs/erd.md) · [Lược đồ MySQL](docs/schema.mysql.sql) | Quan hệ giữa tài khoản, agent, workflow, lượt chạy, bằng chứng và hội thoại, kèm DDL. |
-| [Cấu trúc dự án](docs/project-structure.md) | Tổ chức mã nguồn đề xuất, thư viện, bản build frontend và thư mục dữ liệu trên máy chủ. |
-| [Lộ trình triển khai](docs/roadmap.md) | 10 giai đoạn từ nền tảng Windows đến nghiệm thu và bàn giao. |
-| [Nghiệm thu agent và Messenger](docs/agent-acceptance.md) | Môi trường thử, kết quả đã đo, cách chạy lại và phần cần xác minh trên máy đích. |
+| Hiểu phạm vi sản phẩm và trách nhiệm của từng thành phần | [Kiến trúc hệ thống](architectures.md) |
+| Tra vai trò, luồng nghiệp vụ và các trường hợp ngoại lệ | [Use case và luồng dữ liệu](docs/use-cases.md) |
+| Tích hợp giao diện hoặc tra mã lỗi | [Hợp đồng REST API](docs/rest-api.md) |
+| Tra quan hệ dữ liệu và định nghĩa bảng | [Mô hình quan hệ](docs/erd.md) · [Lược đồ MySQL](docs/schema.mysql.sql) |
+| Tìm vị trí mã nguồn, bản build và dữ liệu trên server | [Cấu trúc dự án](docs/project-structure.md) |
+| Xem thứ tự triển khai và phần còn chờ nghiệm thu | [Lộ trình](docs/roadmap.md) · [Kết quả kiểm thử](docs/agent-acceptance.md) |
 
 **Chủ sở hữu dự án** · Haiyan
