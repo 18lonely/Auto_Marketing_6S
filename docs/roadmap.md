@@ -1,32 +1,31 @@
 # Lộ trình triển khai AutoMarketing
 
-Lộ trình bắt đầu từ kho tài liệu và DDL hiện có, kết thúc khi đội vận hành tiếp nhận hệ thống trên một Windows Server phục vụ khoảng 20 thành viên và 20 profile. Các ô dưới đây là công việc dự kiến. Chuyển sang giai đoạn kế tiếp khi đã kiểm chứng được kết quả nghiệm thu. Mốc dùng thử đầu tiên nằm ở cuối giai đoạn 3.
+Đối chiếu ngày 03/12/2026 trên mã nguồn `fef00de`. Mốc dùng thử đầu tiên vẫn là một bài đăng thủ công trên Page thử ở cuối giai đoạn 3. Mục tiêu bàn giao là một Windows Server cho khoảng 20 thành viên và 20 profile.
 
-Phạm vi và điều kiện nghiệm thu lấy từ [kiến trúc](../architectures.md) và [15 nhóm use case](use-cases.md). Khi viết mã, dùng [cấu trúc dự án](project-structure.md) để đặt module, [REST API](rest-api.md) để nối React với Axum, [ERD](erd.md) và [DDL MySQL](schema.mysql.sql) để đối chiếu giao dịch và ràng buộc dữ liệu.
+Ô [x] ghi phần đã kiểm trong môi trường nêu kèm. Ô [ ] ghi phần còn phải triển khai hoặc nghiệm thu. Kết quả MySQL, trình duyệt, Codex và model cục bộ dưới đây lấy từ [biên bản kiểm chứng trên Windows 11](agent-acceptance.md). Trong lượt rà soát này, `cargo test --locked` đạt 9 test mặc định và benchmark từ khóa đạt 4/4 câu có nguồn chuẩn trong top-2, 5/7 quyết định đúng, 3/3 ca thiếu căn cứ được bàn giao.
 
-## Kiểm chứng agent trước lần đăng bài thử
+## Đối chiếu cấu trúc và hợp đồng thiết kế
 
-Kết quả chạy trên máy Windows hiện tại, hợp đồng bốn hành động, phép thử duyệt/phục hồi MySQL và bảng đo RAG được ghi trong [biên bản kiểm chứng agent](agent-acceptance.md).
+| Phạm vi | Hiện có trong repo | Khoảng trống so với thiết kế |
+| --- | --- | --- |
+| Giao diện và REST | [Router Axum](../src/web.rs) phục vụ assets, trang duyệt, trang test Messenger, API phiên, duyệt, chọn Page test, chạy test và callback Meta. [React](../frontend/src/main.jsx) dùng các tuyến này. | Các trang quản trị, tạo workflow, lịch, lịch sử, Settings và SSE trong [hợp đồng REST](rest-api.md) còn thiếu. Chưa có cấu hình proxy Vite cho môi trường phát triển như cây đề xuất. |
+| Tiến trình và module | [Ba binary](../src/bin) đã có. Logic dùng chung nằm ở `src/messenger/`, `src/cli/`, `src/web/`, `src/storage/` và `src/zalo.rs`. | Cây trong [cấu trúc dự án](project-structure.md) là bố cục đích. Session, Zalo và giám sát CLI đã có dưới tên khác. Phần thiếu về chức năng gồm điều phối workflow/slot/profile, quản trị agent, browser, mail và pipeline Python RAG. |
+| Dữ liệu | [DDL](schema.mysql.sql) và [ERD](erd.md) bao phủ tài khoản, quyền, revision, run, bước, sự kiện, lease, hộp thư và outbox. Các fixture MySQL tạo được trạng thái trung gian để thử độc lập. | Cần migration phiên bản, vùng tệp có ACL, kho secret, sao lưu và diễn tập khôi phục. Có bảng hoặc dữ liệu fixture chưa đủ để nghiệm thu API tạo và vận hành tài nguyên. |
+| Bằng chứng | [Tests](../tests) chứa harness SQLite, bộ MySQL, hồi quy tiếng Việt, thử HTTP/trình duyệt và tiến trình Windows. [Examples](../examples) chứa phép thử sandbox, dynamic tool và quét hạn một lượt. | [README](../README.md) còn mô tả repo ở mức tài liệu và DDL. Sơ đồ run/SSE ở đó mô tả luồng đích. Khi xét từng mốc, dùng entry point thực tế và điều kiện nghiệm thu của [kiến trúc](../architectures.md) cùng [15 nhóm use case](use-cases.md). |
 
-- [x] Chạy harness Messenger với hai Page giả, cùng mã sản phẩm nhưng khác đáp án. Kiểm nguồn cũ, đích khác, quyền gửi bị thu hồi và hành động ngoài phạm vi. Dừng tiến trình quanh thời điểm gửi rồi đối chiếu số tác động tại dịch vụ nhận.
-- [ ] Chạy một adapter CLI thật trên máy đích. Dùng hai tài khoản thực thi và dữ liệu đánh dấu để kiểm thư mục, tiến trình con, mạng, log và bí mật. Kiểm hủy, timeout và giới hạn số bước. Chỉ bật khả năng đã kiểm được của từng adapter.
-  - Trên Windows 11 Pro, chạy `cargo run --locked --example codex_sandbox` với Codex CLI 0.171.0-alpha.13.2. Lệnh kiểm tiến trình con của `codex sandbox` bằng hai thư mục tạm và một cổng TCP loopback. Tiến trình đọc được tệp A, bị từ chối khi đọc B và kết nối được cổng cục bộ. Biến đánh dấu truyền từ cha xuất hiện khi kế thừa môi trường và biến mất khi dùng danh sách biến Windows cho phép.
-  - Dùng `cargo run --locked --example codex_sandbox -- --require-isolation` để trả mã lỗi khi cấu hình đã lọc môi trường vẫn đọc được B, thấy biến đánh dấu hoặc kết nối được cổng thử. Cần chạy tiếp dưới hai danh tính dịch vụ trên Windows Server, xác định đích mạng được phép và kiểm đường chạy model, ACL thư mục credential, log, hủy cây tiến trình, timeout và giới hạn bước.
-  - Hai lần gọi sandbox trong phép thử hiện chạy trong Windows Job Object với hạn 30 giây mỗi lần. Chạy `cargo test --locked --test windows_job` để kiểm hủy trước khi khởi chạy và thu hồi tiến trình con khi hủy hoặc hết hạn sau khi tiến trình cha thoát. Phép thử xác nhận tiến trình con đã mở tệp độc quyền và tệp được giải phóng trong vòng một giây sau khi hàm giám sát trả về.
-  - Harness Messenger lưu hạn mức gọi công cụ trên từng run. Server chọn hạn mức khi tạo run. Mỗi lần tra nguồn hoặc gửi đều chiếm một lượt bằng lệnh UPDATE có điều kiện, commit trước khi gọi. Thử lại bước đọc dùng thêm một lượt. Bước gửi đã ghi nhận hoặc cần đối soát giữ nguyên bộ đếm. Hạn mức 0 chặn ngay lần gọi đầu tiên. Chạy `cargo test --locked --test messenger_harness` để kiểm cả khởi động lại và tranh lượt cuối trên SQLite. Đã kiểm riêng trên MySQL Community 8.4.6/InnoDB bằng driver Rust: rollback, mở lại kết nối sau commit, bốn kết nối tranh lượt cuối và run đã hủy. Để chạy lại, đặt `AUTOMARKETING_MYSQL_TEST_URL` trỏ tới database thử trống có tên bắt đầu bằng `automarketing_test_`, rồi chạy `cargo test --locked --test mysql_budget -- --ignored`. Test nạp toàn bộ DDL và giữ dữ liệu mẫu trong database thử. Adapter Codex đã chuyển yêu cầu đọc trạng thái nguồn về worker trong phép thử dưới đây.
-  - Codex CLI 0.171.0-alpha.13.2 gửi yêu cầu `item/tool/call` thật qua stdio cho tool `knowledge_source_ready`. Harness dùng Responses API mô phỏng trên loopback. Worker Rust lấy run từ harness, đối chiếu thread/turn, kiểm chủ agent, nguồn và ngân sách trong MySQL. Tool trả trạng thái sau commit. Đã kiểm từ chối tham số dư, sai turn, nguồn agent khác và hết lượt. Phép thử chỉ bao phủ dynamic tool này. Các tool tích hợp sẵn trong CLI và hành động gửi Messenger cần nghiệm thu riêng.
-  - Chạy lại bằng MySQL thử trống. Nạp lần lượt `docs/schema.mysql.sql`, `tests/fixtures/budget.sql`, `tests/fixtures/codex_tool.sql`. Đặt `AUTOMARKETING_MYSQL_TEST_URL` trỏ vào database đó. Từ gốc repo trên Windows, chạy `cargo build --locked --example codex_tool_worker`, rồi `node tests/codex_tool.mjs target/debug/examples/codex_tool_worker.exe 1 1` với Codex CLI trong PATH. Dùng database mới cho mỗi lượt để bộ đếm ban đầu bằng 0.
-- [ ] Nối kiểm quyền vào worker MySQL với route, phiên bản hội thoại, chế độ tiếp quản và quyền hiện hành tại thời điểm nhận quyền gửi. Đối soát phải gắn bằng chứng của nhà cung cấp với đúng lệnh. Giữ trạng thái chờ xử lý khi chưa xác định kết quả.
-  - Đã kiểm nhánh webhook Messenger gửi ngay trên MySQL 8.4.6 với dịch vụ nhận giả. Worker lấy ngữ cảnh trước khi soạn, khóa và kiểm lại khi cấp quyền gửi. Bản ghi `sending` và lượt công cụ commit trong cùng giao dịch. Đây là mốc phân định khi tiếp quản hoặc thu hồi quyền đồng thời. Tin đã được cấp quyền trước mốc tiếp quản có thể đang trên đường gửi.
-  - Với nhánh này, snapshot của run và chính sách workflow cùng có `approval_policy.mode = immediate`; Page có `capabilities.pages_messaging = true`, token hợp lệ và tin khách mới nhất còn trong cửa sổ chuẩn 24 giờ. Worker dùng chủ Page hoặc grant `run` của người giao workflow. Grant `reply` dành cho nhân viên gửi thủ công. Khi tạo hoặc cập nhật tin, phía nhận webhook phải khóa hàng hội thoại theo UC-10E.
-  - Chạy `cargo test --locked --test mysql_messenger_send -- --ignored` với `AUTOMARKETING_MYSQL_TEST_URL` trỏ vào một database thử trống tên bắt đầu bằng `automarketing_test_`. Phép thử đếm lệnh tại dịch vụ nhận, kiểm biên nhận trên đúng tin và giữ tin/run ở `reconcile` khi mất phản hồi. Còn tích hợp Meta, xử lý echo/webhook và nối cơ chế phục hồi MySQL đã kiểm trong harness vào vòng chạy worker.
-- [ ] Trước khi bật profile, chốt nơi sinh TOTP và quyền tiếp cận khóa dài hạn. Trước khi bật học từ Messenger, kiểm tin mẫu cùng hội thoại, tác giả và Page của agent, loại thông tin khách riêng tư khỏi ngữ cảnh học và thử rút nguồn trong lúc truy vấn.
-- [ ] Dùng tuyến test UC-10J với bộ câu hỏi tiếng Việt cố định và tập giữ lại. Đo tìm đúng nguồn trong top-k, trả lời có căn cứ, bàn giao đúng, p95 và RAM/VRAM. So tìm từ khóa với embedding trước khi chọn kết hợp hoặc rerank. Kiểm 0 kết quả sai Page hoặc dùng nguồn đã rút trong bộ thử.
+## Điều kiện trước mốc 3 và trước khi mở tự động hóa
+
+1. **Hợp đồng quyền và dữ liệu.** [Sơ đồ và bảng bốn hành động](agent-acceptance.md) xác định chủ Page cấp quyền, người giao chọn workflow, worker chọn đích và chế độ duyệt từ cấu hình. Với Messenger, worker lấy Page và PSID từ hội thoại của run. OCR/RAG và model nhận dữ liệu có nguồn để tra cứu, soạn hoặc đề nghị bàn giao. Adapter giữ secret và thực hiện lệnh đã được worker cấp. Harness đã kiểm chỉ dẫn trong tin, OCR và nguồn truy xuất, sai hành động, sai người nhận, bản duyệt cũ và một lần gửi hợp lệ. Ba hành động còn lại phải có cùng phép thử trước tác động. Câu trả lời đúng đích nhưng sai nghiệp vụ được chấm riêng theo dữ kiện, nguồn và quyết định bàn giao.
+2. **Lát cắt ưu tiên trên Windows.** Nối callback tin đầu của Page A → tạo run có revision cố định → worker nhận lease, tra nguồn A, soạn hoặc bàn giao → kiểm lại quyền → dịch vụ Messenger giả nhận đúng người. Hiện [inbox](../src/messenger/inbox.rs) lưu tin chưa có run ở trạng thái chờ, còn [worker](../src/bin/worker.rs) chưa nhận run đó để soạn và gửi. Dùng một CLI, hai agent và hai Page giả. Nghiệm thu qua entry point dịch vụ, không cài sẵn run đang chạy trong fixture. Chạy hai run với workspace riêng, hủy một run, thu hồi quyền khi chờ duyệt, dừng worker sau khi bên nhận ghi lệnh rồi khởi động lại. Đối chiếu revision, checkpoint, số tác động (một cho lệnh hợp lệ, không cho lệnh bị chặn), process con, khóa profile và dữ liệu mỗi agent đọc được.
+3. **Chất lượng RAG tiếng Việt.** Đã so từ khóa và embedding trên cùng tập tổng hợp. UC-10J đã dùng E5 và Qwen cục bộ qua HTTP. Sau lần sửa quyết định bàn giao, ba lượt mỗi câu đạt 7/7 và 6/6 trên hai tập hồi quy, 4/4 trên tập giữ riêng, p95 toàn tuyến lần lượt 2,08 / 2,10 / 2,18 giây. Có 0 vi phạm Page, agent hoặc phiên bản nguồn trong 51 lượt. Mỗi Page có tối đa hai nguồn hợp lệ nên top-2 còn ít giá trị phân biệt. Bổ sung nguồn cạnh tranh, ảnh nhãn mờ thật đã khử định danh, ca nhân viên sửa và rút nguồn trong khi truy vấn chỉ mục mới. Giữ tập chưa dùng để chỉnh cấu hình. Báo cùng bảng top-k đúng phiên bản, dữ kiện có căn cứ, lộ dữ liệu khách, bàn giao, p95 và RAM/VRAM theo thiết bị. Chốt ngưỡng với người nghiệp vụ sau số đo trên máy đích, giữ yêu cầu 0 vi phạm Page/nguồn đã rút. [Dữ liệu và kết quả từng cấu hình](agent-acceptance.md)
+4. **Hồi quy trước khi bật lịch/webhook tự động.** Dùng đồng hồ điều khiển được và dịch vụ giả cho ba nhóm quyền, chất lượng, phục hồi. Chạy lại qua tuyến sản phẩm với webhook lặp, nhân viên tiếp quản, mất phản hồi và test UC-10J. So đích, nguồn, trạng thái và số lần gửi với kết quả kỳ vọng, gồm 0 tác động ở chế độ test. Chấm tiếng Việt bởi nhân viên, lặp ca phụ thuộc model và lưu chênh lệch từng ca theo CLI/model/skill/chỉ mục. Đã có lần chạy hỗn hợp CLI dùng model giả, OCR và lập chỉ mục trên Windows 11. Cần đo chat, OCR và lập chỉ mục đồng thời trên Windows Server để chọn giới hạn slot.
 
 ## 1. Dựng nền tảng trên Windows Server
 
-- [ ] Tạo một Cargo package với ba binary `web`, `scheduler`, `worker`. Build React bằng Vite, cho Axum phục vụ giao diện và `/api/v1` trên cùng origin HTTPS. Kiểm tra DNS và TLS trên domain dự kiến nhận webhook và mở liên kết duyệt.
-- [ ] Khởi tạo database trống bằng DDL trên MySQL 8.0.16 trở lên, đặt UTC cho từng kết nối và quản lý thay đổi tiếp theo bằng migration có phiên bản. Kiểm tra Settings ban đầu có một slot chạy và hạn duyệt 30 phút.
+- [x] Build ba binary Rust và giao diện React/Vite. Trang duyệt đã chạy qua reverse proxy HTTPS cục bộ trong bộ thử trình duyệt.
+- [ ] Triển khai ba dịch vụ trên Windows Server. Kiểm tra DNS và TLS trên domain dự kiến nhận webhook và mở liên kết duyệt.
+- [x] Nạp DDL trên MySQL 8.4.6 trong bộ thử. DDL khởi tạo một slot và đặt hạn duyệt mặc định 30 phút.
+- [ ] Khởi tạo database trên máy đích, đặt UTC cho từng kết nối và quản lý thay đổi tiếp theo bằng migration có phiên bản. Kiểm tra Settings ban đầu có một slot chạy và hạn duyệt 30 phút.
 - [ ] Tạo vùng dữ liệu ngoài repo cho agent, profile, kết quả và bí mật. Cấu hình tài khoản Windows và ACL để tiến trình chạy mã thành viên tách khỏi dịch vụ giữ token, phiên CLI và kết nối MySQL.
 
 **Nghiệm thu.** Từ máy khách mở được ứng dụng qua HTTPS và tải lại một URL React. Trên server, khởi động lại riêng từng binary, đọc lại được Settings từ MySQL và xác nhận tài khoản chạy mã thành viên bị từ chối khi đọc kho bí mật.
@@ -36,7 +35,8 @@ Kết quả chạy trên máy Windows hiện tại, hợp đồng bốn hành đ
 Phạm vi UC-01, UC-02. Đầu ra là tài khoản thật có thể đăng nhập để thử các luồng sau.
 
 - [ ] Cho admin gửi và gửi lại lời mời qua Gmail SMTP. Băm mã mời, lưu hạn UTC, thu hồi mã cũ khi gửi lại và kiểm tra hạn trong giao dịch kích hoạt.
-- [ ] Hoàn thiện trang kích hoạt, đăng nhập, đăng xuất và trở về URL đang mở. Dùng cookie HttpOnly/Secure, kiểm CSRF khi ghi và kiểm quyền phía API khi đọc tài nguyên.
+- [x] Đăng nhập tại trang duyệt/test, lấy phiên, dùng cookie HttpOnly/Secure và kiểm CSRF. Bộ thử HTTP xác nhận cookie cũ trả 401 sau đăng xuất.
+- [ ] Nối trang kích hoạt và kiểm luồng trở về URL cùng quyền đọc/ghi trên các màn hình mới.
 
 **Nghiệm thu.** Gửi thư đến hộp thư thử. Hai yêu cầu kích hoạt đồng thời chỉ tạo một tài khoản. Mã hết hạn và mã đã thu hồi đều bị từ chối. Đăng xuất ở tab thứ nhất rồi đọc lại dữ liệu ở tab thứ hai phải nhận `401`.
 
@@ -64,7 +64,8 @@ Phạm vi UC-03 đến UC-05 và phần điều phối tài nguyên của UC-11.
 
 Phạm vi UC-06, UC-07 và hủy run trong UC-11.
 
-- [ ] Thử từng phiên bản Antigravity, Codex và Claude trong tài khoản dịch vụ. Ghi khả năng chạy tự động, chọn model, phát tiến độ, truyền cấu hình và hủy. Chỉ hiện tùy chọn đã xác minh. Mỗi lần sửa model, mức suy luận, skill, tool hoặc MCP tạo revision mới.
+- [x] Codex CLI thật đã gọi dynamic tool đọc trạng thái nguồn qua worker/MySQL với Responses API giả. Ngân sách tool chịu được restart và tranh lượt cuối. Windows Job Object đã kiểm timeout, hủy cây tiến trình và giải phóng đúng khóa profile giả.
+- [ ] Kiểm hai tài khoản Windows riêng, ACL credential, mạng (sandbox hiện kết nối được loopback), log, giới hạn bước và tool tích hợp sẵn. Thử từng phiên bản Antigravity, Codex và Claude trong tài khoản dịch vụ. Ghi khả năng chạy tự động, chọn model, phát tiến độ, truyền cấu hình và hủy. Chỉ hiện tùy chọn đã xác minh. Mỗi lần sửa model, mức suy luận, skill, tool hoặc MCP tạo revision mới.
 - [ ] Cho phép ghi đè model theo run, lưu cấu hình thực tế và workspace riêng. Với adapter hỗ trợ hủy, trả `202`, dừng cây tiến trình, dọn phiên rồi ghi trạng thái kết thúc.
 - [ ] Cho từng agent nhận văn bản, ảnh và thư mục upload. Worker giao Python/RAG-Anything xử lý OCR, mô tả ảnh, embedding, lập chỉ mục và truy vấn trên server. Lưu phiên bản tệp và dẫn nguồn cho kết quả. Khi thiếu model cục bộ, giữ nguồn để xử lý lại.
 
@@ -74,12 +75,15 @@ Phạm vi UC-06, UC-07 và hủy run trong UC-11.
 
 Phạm vi UC-13. Mở rộng từ bước đăng bài đã chạy được ở giai đoạn 3. Bộ chọn hiển thị khả năng của từng Page và lý do khóa. Worker kiểm lại quyền ứng dụng, quyền Meta và điều kiện gửi ngay trước mỗi tác động.
 
-| Hành động cần triển khai | Bằng chứng để nghiệm thu trên Page thử |
+| Hành động cần nghiệm thu | Bằng chứng để nghiệm thu trên Page thử |
 | --- | --- |
 | Đăng bài văn bản hoặc liên kết | Đối chiếu ID bài với bài đã đăng, lưu permalink khi lấy được. |
 | Đăng reel | Lưu video ID, theo dõi đến trạng thái xuất bản cuối. Thử một reel xử lý thất bại và kiểm tra bước báo lỗi. |
 | Trả lời công khai bình luận | Đối chiếu ID phản hồi với đúng ID bình luận gốc. |
 | Trả lời Messenger | Lưu message ID khi Meta tiếp nhận. Bổ sung trạng thái giao/đọc khi nhận sự kiện tương ứng ở giai đoạn 7. |
+
+- [x] Messenger đã kiểm gửi ngay và gửi đúng revision đã duyệt trên MySQL với bên nhận giả. Worker khóa hội thoại và kiểm route, tin mới nhất, quyền, cửa sổ gửi cùng chính sách trước khi commit lệnh và lượt tool.
+- [ ] Nối adapter gửi Meta và chạy bốn hành động trên Page thử. Đăng bài, reel và trả lời bình luận hiện có hợp đồng đích và bằng chứng trong tài liệu.
 
 **Nghiệm thu.** Chạy cả bốn hành động và mở bằng chứng từ trang run. Thử Page thiếu quyền, token hết hạn và hội thoại hết cửa sổ gửi. Giao diện hiển thị nguyên nhân, log và bằng chứng đã lọc bí mật.
 
@@ -88,20 +92,24 @@ Phạm vi UC-13. Mở rộng từ bước đăng bài đã chạy được ở g
 Phạm vi UC-09, UC-10. Cả hai nguồn dùng lại cơ chế snapshot, hàng đợi và lịch sử của run thủ công.
 
 - [ ] Cho tạo, sửa, tạm dừng lịch theo múi giờ. Scheduler ghi run với khóa duy nhất theo lịch và thời điểm dự kiến. Chốt chính sách khi server bỏ lỡ nhiều mốc trước khi bật lịch thật. Phương án trong use case là chạy bù lần lượt.
-- [ ] Triển khai xác minh callback và kiểm chữ ký trên body gốc tại `/webhooks/meta`. Chỉ xác nhận sau khi lưu bền vững. Bật trigger sau khi nhận sự kiện thử đúng Page, App và chủ đề. Loại bản gửi lại, lưu và phân loại tin đi, đối chiếu echo bot/nhân viên trước khi chặn kích hoạt trả lời, ghép sự kiện giao/đọc vào bằng chứng Messenger.
+- [x] Callback Messenger kiểm chữ ký trên body gốc, lưu tin văn bản, echo và biên nhận giao/đọc. Bộ thử dùng callback ký trên loopback, kiểm phát lại và ghép biên nhận đến muộn. Echo chưa rõ tác giả chặn gửi tự động ở đúng hội thoại.
+- [ ] Xác minh subscription thật theo Page/App/chủ đề, bổ sung bình luận, phân loại echo nhân viên và tạo run cho sự kiện chờ. Kiểm delivery/read trên Page thử.
 
 **Nghiệm thu.** Hai scheduler cùng xử lý một mốc chỉ tạo một run. Tạm dừng lịch rồi kiểm tra mốc tiếp theo. Workflow theo dõi nhận một run cho mỗi sự kiện. Tuyến trả lời gộp các tin trước mốc gửi theo hội thoại. Trạng thái giao/đọc cập nhật bằng chứng của đúng tin nhắn.
 
 - [ ] Triển khai UC-10D–H và K từ cấu hình Page, hộp thư, hàng đợi, gửi thủ công đến dừng, báo web/Zalo và bật lại sau restart. Kiểm thử trên hai Page với bot và nhóm riêng, bao gồm echo chưa rõ tác giả, hai worker, mất phản hồi sau gửi và callback muộn.
-- [ ] Triển khai UC-10I/J: điểm và nhận xét, bản sửa, tin nhân viên thực gửi, chủ Page duyệt đáp án mẫu, RAG cách ly từng agent và test không tác động hộp thư thật. Thử thu hồi từng quyền trước khi gửi, đánh giá hoặc chạy test.
+- [x] UC-10J có trang test và API kiểm quyền theo Page, dùng chung logic đánh giá với bản nháp worker, đối chiếu lại quyền và nguồn sau suy luận. Bộ thử kiểm 0 run, tin và thông báo mới.
+- [ ] Hoàn thiện UC-10I và nối vào UC-10J, gồm điểm và nhận xét, bản sửa, tin nhân viên thực gửi, chủ Page duyệt đáp án mẫu, RAG cách ly từng agent và test không tác động hộp thư thật. Thử thu hồi từng quyền trước khi gửi, đánh giá hoặc chạy test.
 
 ## 8. Duyệt qua Zalo và tiếp tục đúng nội dung
 
 Phạm vi UC-12. Áp dụng cho workflow thủ công, theo lịch và theo sự kiện.
 
-- [ ] Cho người tạo workflow chọn người đủ quyền duyệt trên đích. Khi đến bước duyệt, lưu snapshot nội dung, đích, hash tệp, revision, hạn UTC và thông báo trong outbox cùng giao dịch. Đóng phiên, trả slot và gửi liên kết qua Zalo.
-- [ ] Cho người được chỉ định đăng nhập, xem và quyết định. Kiểm mã, quyền, hạn và revision ngay khi ghi quyết định. Khi tiếp tục, worker lấy lại tài nguyên và kiểm tra điều kiện gửi. Nội dung thay đổi cần duyệt lại.
-- [ ] Xử lý hết hạn, từ chối và gửi lại thông báo. Chốt trạng thái kết thúc của workflow tuyến tính khi nhánh bắt buộc bị từ chối. Use case đề xuất `cancelled`.
+- [x] Nhánh Messenger lưu snapshot, revision, hạn và outbox trong một giao dịch. Worker gửi link bằng adapter Zalo. Bộ thử Edge qua HTTPS local kiểm thử lại thông báo cùng link, duyệt đúng nội dung và từ chối với 0 tin gửi. Scheduler quét hết hạn kể cả sau restart.
+- [ ] Cho người tạo workflow chọn người đủ quyền duyệt trên đích. Mở rộng snapshot cho media/hash tệp, đóng phiên và trả slot. Nghiệm thu thông báo bằng bot Zalo thật.
+- [x] API duyệt Messenger kiểm người, quyền, mã, hạn và revision. Thay bản nháp cần mã mới, gửi lại cùng quyết định cho cùng kết quả.
+- [ ] Nối việc nhận lại slot và tiếp tục đúng bước đã duyệt vào vòng nhận run chung.
+- [ ] Mở rộng xử lý hết hạn, từ chối và gửi lại thông báo sang các hành động còn lại. Nhánh Messenger đã dùng `cancelled` khi từ chối. Chốt trạng thái kết thúc của workflow tuyến tính khi nhánh bắt buộc bị từ chối. Use case đề xuất `cancelled`.
 
 **Nghiệm thu.** Zalo xem trước link vẫn để yêu cầu ở trạng thái chờ. Thử sai tài khoản, link hết hạn và nội dung đã đổi. Khởi động lại worker lúc chờ rồi xác nhận hai lần với cùng quyết định chỉ tạo một tác động cho đúng bản đã duyệt.
 
@@ -111,7 +119,8 @@ Phạm vi UC-14, UC-15. Đầu ra là lịch sử có thể truy vết và quy t
 
 - [ ] Hoàn thiện lịch sử, chi tiết run và tải bằng chứng qua API có kiểm quyền. Cho admin chỉnh giới hạn chạy đồng thời và hạn chờ duyệt. Áp dụng giới hạn slot mới từ lần nhận việc tiếp theo.
 - [ ] Khi worker khởi động lại, đối chiếu lease, generation và tiến trình Windows trước khi thu hồi slot hoặc mở lại profile. Giữ snapshot, hạn duyệt và lịch sử của run cũ.
-- [ ] Đưa bước đã gửi ra ngoài nhưng mất phản hồi vào `reconcile`. Đối chiếu ID và bằng chứng với dịch vụ đích. Chỉ thử lại khi xác định chưa tạo tác động hoặc thao tác có thể lặp an toàn.
+- [x] Vòng phục hồi Messenger trong worker chuyển lệnh gửi gián đoạn đủ điều kiện sang `reconcile`, đối chiếu biên nhận và giữ chờ khi thiếu bằng chứng. Bộ thử dừng sau khi bên nhận ghi lệnh và xác nhận đúng một tác động.
+- [ ] Mở rộng sang các hành động Page còn lại. Đưa bước đã gửi ra ngoài nhưng mất phản hồi vào `reconcile`. Đối chiếu ID và bằng chứng với dịch vụ đích. Chỉ thử lại khi xác định chưa tạo tác động hoặc thao tác có thể lặp an toàn.
 
 **Nghiệm thu.** Hạ giới hạn khi nhiều run đang chạy, kiểm tra worker chỉ nhận lượt mới khi có slot. Dừng worker ngay sau khi gửi bài nhưng trước khi ghi phản hồi. Khi khôi phục, đối chiếu được bài đã gửi, không đăng lần hai và không cấp cùng profile cho hai tiến trình.
 
@@ -121,4 +130,4 @@ Phạm vi UC-14, UC-15. Đầu ra là lịch sử có thể truy vết và quy t
 - [ ] Chạy lại tiêu chí của 15 nhóm use case trên cấu hình bàn giao. Thử với quy mô mục tiêu khoảng 20 thành viên và 20 profile, ghi giới hạn song song đã thử cùng kết quả xếp hàng. Ghi rõ khả năng thực tế của từng CLI và các quyền Meta đã xác minh.
 - [ ] Bàn giao cho admin cách khởi động/dừng ba dịch vụ, chỉnh Settings, đổi token, kiểm tra thông báo chưa gửi và đối soát run. Bàn giao quy trình sao lưu, khôi phục MySQL cùng vùng tệp và bí mật tương ứng, rồi thử khôi phục trên bản sao.
 
-**Điều kiện kết thúc dự án.** Người vận hành tự chạy được workflow mẫu, tìm lại bằng chứng sau khi khởi động lại và xử lý được một run cần đối soát. Biên bản nghiệm thu ghi kết quả trên máy đích, quyết định cuối cho ba vấn đề còn mở ở giai đoạn 4, 7, 8 và người tiếp nhận vận hành.
+**Điều kiện kết thúc dự án.** Người vận hành tự chạy được workflow mẫu, tìm lại bằng chứng sau khi khởi động lại và xử lý được một run cần đối soát. Biên bản nghiệm thu ghi kết quả trên máy đích, quyết định cuối về khóa TOTP (UC-03C), chạy bù lịch (UC-09B), mở trường sửa câu sai (UC-10I) và trạng thái khi từ chối nhánh bắt buộc (UC-12B) và người tiếp nhận vận hành.
