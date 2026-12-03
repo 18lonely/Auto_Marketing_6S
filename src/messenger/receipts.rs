@@ -44,7 +44,9 @@ pub async fn record(
 /// Never use local command creation time as provider send time.
 pub async fn reconcile_one(db: &MySqlPool) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
-    let hit=sqlx::query("SELECT e.id AS event,m.id AS message,e.topic
+    // Start from each proof and resolve its indexed (page_id, psid) conversation.
+    // A message-first plan revisits the Page's receipt history for each message.
+    let hit=sqlx::query("SELECT STRAIGHT_JOIN e.id AS event,m.id AS message,e.topic
         FROM webhook_events e
         JOIN messenger_conversations c ON c.page_id=e.page_id AND c.psid=BINARY e.payload->>'$.psid'
         JOIN messenger_messages m ON m.conversation_id=c.id AND m.author IN ('agent','staff')
