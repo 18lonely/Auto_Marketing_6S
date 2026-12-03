@@ -84,6 +84,8 @@ Bộ thử dùng hai Page giả có cùng mã sản phẩm, hai tệp SQLite t�
 
 Để so sánh **một và hai worker** trên luồng biên nhận giao tin, chạy `cargo test --test mysql_worker_latency -- --ignored --nocapture` hai lần. Đặt `AUTOMARKETING_BENCH_WORKERS` lần lượt là `1` và `2`, mỗi lần trỏ `AUTOMARKETING_MYSQL_TEST_URL` tới một database thử trống riêng. Chạy tuần tự trên cùng máy. Mỗi cấu hình chạy ba đợt, mỗi đợt gửi 64 biên nhận qua webhook rồi phát lại cả lô trước khi khởi động worker. Test giữ lịch sử giữa các đợt để hai cấu hình gặp cùng mức tích lũy dữ liệu.
 
-`p95_ms` tính từ lúc MySQL ghi nhận biên nhận đến lần đầu bài đo quan sát thấy trạng thái đã xử lý, lấy mẫu cách nhau khoảng 10 ms. `drain_ms` tính từ lúc khởi động worker đến khi quan sát đủ 64 kết quả. Bài thử kiểm tra từng biên nhận khớp đúng tin và kiểm tra riêng một tin khách mới vẫn chờ tạo run. Dùng dịch vụ web và worker cục bộ với khóa ký thử.
+`p95_ms` tính từ lúc MySQL ghi nhận biên nhận đến lần đầu bài đo quan sát thấy trạng thái đã xử lý, lấy mẫu cách nhau khoảng 10 ms. `drain_ms` tính từ lúc khởi động worker đến khi quan sát đủ 64 kết quả. Bài thử chạy worker ở chế độ `--recovery-only`, chỉ đối soát và phục hồi.
+
+Với worker chạy bình thường, dùng `cargo test --test mysql_messenger_admission -- --ignored --nocapture` trên một database thử trống riêng để đo từ webhook đầu tiên đến lúc đầu vào đã sẵn sàng cho bước soạn nháp. Hai worker cùng nhận việc, cố định revision của agent, gộp các tin cùng hội thoại và cập nhật đầu vào khi có tin mới. Run ở trạng thái `queued` với bước `messenger_draft` chờ thực thi. Mỗi run mới dành hai lượt gọi tool cho đánh giá và gửi.
 
 **Chủ sở hữu dự án** · Haiyan

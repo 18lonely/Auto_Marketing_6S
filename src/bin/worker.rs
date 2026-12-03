@@ -29,10 +29,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             };
             if let Some(ref notifier) = notifier {
+                let admitted = match automarketing::messenger::admission::admit_one(&db).await {
+                    Ok(changed) => changed,
+                    Err(_) => {
+                        eprintln!("Messenger run admission failed");
+                        false
+                    }
+                };
+                let prepared = match automarketing::messenger::admission::prepare_one(&db).await {
+                    Ok(changed) => changed,
+                    Err(_) => {
+                        eprintln!("Messenger input preparation failed");
+                        false
+                    }
+                };
                 match notifier.notify_one(&db).await {
                     Ok(true) => continue,
                     Ok(false) => {}
                     Err(_) => eprintln!("Approval notification database operation failed"),
+                }
+                if admitted || prepared {
+                    continue;
                 }
             }
             if recovered || advanced {

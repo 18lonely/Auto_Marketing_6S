@@ -14,6 +14,8 @@ LEFT JOIN resource_grants approver ON approver.page_id=p.id AND approver.grantee
 WHERE r.id = ? AND r.status = ? AND r.trigger_kind = 'message'
     AND c.mode = 'auto' AND w.enabled AND w.action = 'messenger_reply' AND w.trigger_kind = 'message'
     AND (p.owner_id = r.initiator_id OR g.id IS NOT NULL)
+    AND (r.snapshot->'$.route_version' IS NULL OR r.snapshot->'$.route_version'=rt.version)
+    AND (r.snapshot->'$.conversation_version' IS NULL OR r.snapshot->'$.conversation_version'=c.version)
     AND p.token_state = 'valid' AND JSON_CONTAINS(p.capabilities, 'true', '$.pages_messaging')
     AND JSON_UNQUOTE(JSON_EXTRACT(r.snapshot, '$.approval_policy.mode')) = JSON_UNQUOTE(JSON_EXTRACT(w.approval_policy, '$.mode'))
     AND JSON_UNQUOTE(JSON_EXTRACT(w.approval_policy, '$.mode')) IN ('immediate','required')

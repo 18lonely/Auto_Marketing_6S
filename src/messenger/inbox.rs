@@ -57,22 +57,33 @@ pub async fn record_customer_message(
         tx.commit().await?;
         return Ok(id);
     }
+    let occurred_us = event
+        .occurred_ms
+        .checked_mul(1000)
+        .ok_or_else(|| sqlx::Error::Protocol("invalid event time".into()))?;
     let run:Option<u64>=sqlx::query_scalar("SELECT r.id FROM messenger_conversations c
         JOIN runs r ON c.active_run_id=r.id WHERE c.id=? AND c.mode='auto' AND r.status IN ('queued','running','waiting_approval')
+        AND (c.enabled_since IS NULL OR TIMESTAMPDIFF(MICROSECOND,'1970-01-01',c.enabled_since)<=?)
         AND NOT EXISTS(SELECT 1 FROM messenger_messages m WHERE m.conversation_id=c.id AND
           (m.author='unknown' OR m.status IN ('sending','reconcile') OR (m.author='agent' AND m.run_id=r.id))) FOR UPDATE")
-        .bind(conversation).fetch_optional(tx.as_mut()).await?;
+        .bind(conversation).bind(occurred_us)
+        .fetch_optional(tx.as_mut()).await?;
     let id=sqlx::query("INSERT INTO messenger_messages(conversation_id,event_id,meta_mid,author,run_id,occurred_at,content,status)
         VALUES(?,?,?,'customer',?,TIMESTAMPADD(MICROSECOND,?,CAST('1970-01-01' AS DATETIME)),JSON_OBJECT('text',?),'received')")
         .bind(conversation).bind(webhook).bind(event.provider_mid).bind(run)
-        .bind(event.occurred_ms.checked_mul(1000).ok_or_else(||sqlx::Error::Protocol("invalid event time".into()))?)
+        .bind(occurred_us)
         .bind(event.text).execute(tx.as_mut()).await?.last_insert_id();
     // Unassigned inputs remain pending for scheduling. Neither branch invokes a provider.
-    if run.is_some() {
+    if let Some(run) = run {
         sqlx::query("UPDATE webhook_events SET status='processed' WHERE id=?")
             .bind(webhook)
             .execute(tx.as_mut())
             .await?;
+        // A replay returns above. Only fresh input invalidates an unstarted draft.
+        sqlx::query("UPDATE run_steps d JOIN run_steps p ON p.run_id=d.run_id
+            SET d.status='waiting',p.status='pending' WHERE d.run_id=? AND d.action='messenger_draft'
+            AND d.status='pending' AND p.action='messenger_prepare_inputs' AND p.status='succeeded'")
+            .bind(run).execute(tx.as_mut()).await?;
     }
     tx.commit().await?;
     Ok(id)

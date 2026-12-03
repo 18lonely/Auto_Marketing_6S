@@ -37,7 +37,7 @@ pub enum Dispatch {
     Reconcile,
 }
 
-async fn current(
+pub(super) async fn current(
     tx: &mut Transaction<'_, MySql>,
     run: u64,
     status: &str,
@@ -55,7 +55,9 @@ async fn current(
     let conversation: u64 = row.try_get("conversation")?;
     let latest = sqlx::query(
         "SELECT id, run_id, occurred_at BETWEEN UTC_TIMESTAMP(6) - INTERVAL 24 HOUR AND UTC_TIMESTAMP(6) AS in_window
-         FROM messenger_messages WHERE conversation_id=? AND author='customer' ORDER BY id DESC LIMIT 1 FOR UPDATE")
+         FROM messenger_messages WHERE conversation_id=? AND author='customer'
+         AND occurred_at>=COALESCE((SELECT enabled_since FROM messenger_conversations WHERE id=conversation_id),'1000-01-01')
+         ORDER BY id DESC LIMIT 1 FOR UPDATE")
         .bind(conversation).fetch_optional(tx.as_mut()).await?;
     let Some(latest) = latest else {
         return Ok(None);

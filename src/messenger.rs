@@ -1,6 +1,7 @@
 //! Decision boundary for the initial, source-backed Messenger reply workflow.
 
 pub mod dispatch;
+pub mod admission;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Route<'a> {
