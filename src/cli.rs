@@ -1,5 +1,7 @@
 use std::{env, process::Command};
 
+pub mod codex_tool;
+
 #[cfg(windows)]
 mod supervisor;
 #[cfg(windows)]
