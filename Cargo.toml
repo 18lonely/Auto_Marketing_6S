@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[target.'cfg(windows)'.dependencies]
+process-wrap = { version = "11", default-features = false, features = ["std", "job-object", "kill-on-drop"] }
+
 [dev-dependencies]
 rusqlite = { version = "0.37", features = ["bundled"] }
 tempfile = "3"

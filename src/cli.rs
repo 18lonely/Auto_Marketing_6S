@@ -1,5 +1,10 @@
 use std::{env, process::Command};
 
+#[cfg(windows)]
+mod supervisor;
+#[cfg(windows)]
+pub use supervisor::run_windows_job;
+
 /// Environment for an offline Windows CLI probe. Supply credentials separately
 /// only when an adapter has an explicit credential contract.
 pub fn restrict_windows_environment(command: &mut Command) {

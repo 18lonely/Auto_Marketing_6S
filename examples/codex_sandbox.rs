@@ -92,16 +92,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if control != "own=ok peer=readable loopback=connected canary_in_env=true" {
         return Err("fixture control failed".into());
     }
-    let mut sandbox = Command::new("codex.exe");
-    sandbox
-        .current_dir(&own)
-        .env("AUTOMARKETING_FIXTURE_CANARY", "synthetic")
-        .args(["sandbox", "-c", "sandbox_mode=\"read-only\"", "--"])
-        .arg(exe)
-        .args(probe_args);
-    let inherited = output(&mut sandbox)?;
-    automarketing::cli::restrict_windows_environment(&mut sandbox);
-    let result = output(&mut sandbox)?;
+    let sandbox_output = |restrict| -> io::Result<String> {
+        let mut sandbox = Command::new("codex.exe");
+        sandbox
+            .current_dir(&own)
+            .env("AUTOMARKETING_FIXTURE_CANARY", "synthetic")
+            .args(["sandbox", "-c", "sandbox_mode=\"read-only\"", "--"])
+            .arg(&exe)
+            .args(probe_args);
+        if restrict {
+            automarketing::cli::restrict_windows_environment(&mut sandbox);
+        }
+        #[cfg(windows)]
+        {
+            use std::io::{Read, Seek};
+            let mut log = tempfile::tempfile()?;
+            sandbox
+                .stdout(log.try_clone()?)
+                .stderr(std::process::Stdio::null())
+                .stdin(std::process::Stdio::null());
+            let status =
+                automarketing::cli::run_windows_job(sandbox, Duration::from_secs(30), || false)?;
+            if !status.success() {
+                return Err(io::Error::other(format!("sandbox exited with {status}")));
+            }
+            log.rewind()?;
+            let mut text = String::new();
+            log.read_to_string(&mut text)?;
+            Ok(text.trim().to_owned())
+        }
+        #[cfg(not(windows))]
+        Err(io::ErrorKind::Unsupported.into())
+    };
+    let inherited = sandbox_output(false)?;
+    let result = sandbox_output(true)?;
     for observation in [&inherited, &result] {
         let fields: Vec<_> = observation.split_whitespace().collect();
         if !matches!(
