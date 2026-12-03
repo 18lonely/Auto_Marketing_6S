@@ -4,9 +4,13 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[dependencies]
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "mysql", "tls-rustls-ring-webpki"] }
+
 [target.'cfg(windows)'.dependencies]
 process-wrap = { version = "11", default-features = false, features = ["std", "job-object", "kill-on-drop"] }
 
 [dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 tempfile = "3"
