@@ -1,3 +1,4 @@
+mod meta;
 mod sessions;
 
 use crate::messenger::dispatch::approval::{Decision, DecisionResult, decide};
@@ -33,6 +34,7 @@ pub fn router(pool: MySqlPool) -> Router {
         .route("/api/v1/approvals/{id}", get(preview))
         .route("/api/v1/approvals/{id}/decisions", post(decision))
         .layer(DefaultBodyLimit::max(16384))
+        .route("/webhooks/meta",get(meta::verify).post(meta::receive).layer(DefaultBodyLimit::max(2*1024*1024)))
         .layer(axum::middleware::map_response(
             |mut res: Response| async move {
                 res.headers_mut()

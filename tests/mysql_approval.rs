@@ -114,7 +114,7 @@ async fn approval_and_crash_recovery() -> sqlx::Result<()> {
         .status()
         .unwrap();
     assert_eq!(status.code(), Some(77));
-    let observed = fs::read_to_string(log).unwrap();
+    let observed = fs::read_to_string(&log).unwrap();
     assert_eq!(observed.lines().count(), 1);
     let observed: Outgoing = serde_json::from_str(observed.trim()).unwrap();
     assert_eq!(
@@ -126,6 +126,7 @@ async fn approval_and_crash_recovery() -> sqlx::Result<()> {
         ("page-A", b"recipient-A".as_slice(), "edited reply")
     );
     let message = observed.message_id;
+    recover_after_lease(&pool, message).await?;
     let mut other = observed.clone();
     other.psid = b"other".to_vec();
     assert_eq!(
@@ -143,25 +144,51 @@ async fn approval_and_crash_recovery() -> sqlx::Result<()> {
         Dispatch::Reconcile
     );
     assert_eq!(resume_reply(&pool, id, no_send).await?, Dispatch::Blocked);
-    assert_eq!(
-        recover_reply(&pool, message, |command| async move {
-            {
-                assert_eq!(command, observed);
-                Some(ProviderEvidence {
-                    command: observed,
-                    receipt: b"receipt-after-restart".to_vec(),
-                })
-            }
-        })
-        .await?,
-        Dispatch::Accepted
-    );
+    let log_path = log.clone();
+    let response = tokio::task::spawn_blocking(move || {
+        Command::new("node")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/meta_callback.mjs"
+            ))
+            .arg(env!("CARGO_BIN_EXE_web"))
+            .arg(log_path)
+            .env(
+                "AUTOMARKETING_DATABASE_URL",
+                std::env::var("AUTOMARKETING_MYSQL_TEST_URL").unwrap(),
+            )
+            .status()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(response.success());
+    let unresolved:i64=sqlx::query_scalar("SELECT COUNT(*) FROM webhook_events WHERE payload->>'$.kind'='messenger_echo' AND status='pending'")
+        .fetch_one(&pool).await?;
+    assert_eq!(unresolved, 3);
+    let customers:i64=sqlx::query_scalar("SELECT COUNT(*) FROM messenger_messages WHERE meta_mid='inbound-duplicate' AND author='customer'").fetch_one(&pool).await?;
+    assert_eq!(customers, 1);
+    assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 1);
     let state:(String,String,u32)=sqlx::query_as("SELECT s.status,m.status,r.tool_calls_used FROM run_steps s JOIN runs r ON r.id=s.run_id JOIN messenger_messages m ON m.run_id=r.id WHERE m.meta_mid='receipt-after-restart'").fetch_one(&pool).await?;
     assert_eq!(state, ("accepted".into(), "accepted".into(), 1));
     assert_eq!(resume_reply(&pool, id, no_send).await?, Dispatch::Blocked);
     for case in ["reject", "expire-pending", "expire-approved"] {
         terminal_case(&pool, case).await?;
     }
+    let (held, _, _, key) = waiting_case(&pool, "echo-hold").await?;
+    assert!(approve_reply(&pool, held, 2, &key).await?);
+    automarketing::messenger::recovery::record_echo(
+        &pool,
+        automarketing::messenger::recovery::Echo {
+            page: "page-A",
+            recipient: "echo-hold",
+            text: Some("staff or another app"),
+            command: None,
+            mid: "unclassified",
+        },
+    )
+    .await?;
+    assert_eq!(resume_reply(&pool, held, no_send).await?, Dispatch::Blocked);
     scheduler_restarts(&pool).await?;
     http_decisions(&pool).await?;
     Ok(())
@@ -272,10 +299,10 @@ async fn terminal_case(db: &MySqlPool, case: &str) -> sqlx::Result<()> {
 }
 
 // Kill and reap only the child started by this fixture, including on assertion failure.
-struct Scheduler(std::process::Child);
+struct ChildProcess(std::process::Child);
 
-impl Scheduler {
-    fn start() -> Self {
+impl ChildProcess {
+    fn scheduler() -> Self {
         Self(
             Command::new(env!("CARGO_BIN_EXE_scheduler"))
                 .env(
@@ -288,7 +315,7 @@ impl Scheduler {
     }
 }
 
-impl Drop for Scheduler {
+impl Drop for ChildProcess {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
@@ -336,8 +363,8 @@ async fn scheduler_restarts(db: &MySqlPool) -> sqlx::Result<()> {
     let (a, run_a, _, _) = waiting_case(db, "scheduler-a").await?;
     let (b, run_b, _, _) = waiting_case(db, "scheduler-b").await?;
     make_due(db, a).await?;
-    let first = Scheduler::start();
-    let mut second = Scheduler::start();
+    let first = ChildProcess::scheduler();
+    let mut second = ChildProcess::scheduler();
     wait_for_expiry(db, a, run_a).await?;
     let still_pending: String = sqlx::query_scalar("SELECT status FROM approvals WHERE id=?")
         .bind(b)
@@ -352,7 +379,7 @@ async fn scheduler_restarts(db: &MySqlPool) -> sqlx::Result<()> {
 
     let (c, run_c, _, _) = waiting_case(db, "scheduler-restart").await?;
     make_due(db, c).await?;
-    let _restarted = Scheduler::start();
+    let _restarted = ChildProcess::scheduler();
     wait_for_expiry(db, c, run_c).await
 }
 
@@ -407,5 +434,63 @@ async fn http_decisions(db: &MySqlPool) -> sqlx::Result<()> {
         .await?,
         Dispatch::Accepted
     );
+    Ok(())
+}
+
+async fn recover_after_lease(db: &MySqlPool, message: u64) -> sqlx::Result<()> {
+    use automarketing::messenger::recovery::flag_abandoned_send;
+    assert!(!flag_abandoned_send(db).await?);
+    sqlx::query(
+        "UPDATE messenger_messages SET occurred_at=UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE WHERE id=?",
+    )
+    .bind(message)
+    .execute(db)
+    .await?;
+    sqlx::query("INSERT INTO worker_leases(run_id,kind,holder,generation,process_info,expires_at)
+        VALUES(1,'slot','fixture',UUID_TO_BIN(UUID()),JSON_OBJECT(),UTC_TIMESTAMP(6)+INTERVAL 1 MINUTE)").execute(db).await?;
+    assert!(!flag_abandoned_send(db).await?);
+    sqlx::query("UPDATE worker_leases SET expires_at=UTC_TIMESTAMP(6) WHERE run_id=1")
+        .execute(db)
+        .await?;
+    let start = || {
+        ChildProcess(
+            Command::new(env!("CARGO_BIN_EXE_worker"))
+                .arg("--recovery-only")
+                .env(
+                    "AUTOMARKETING_DATABASE_URL",
+                    std::env::var("AUTOMARKETING_MYSQL_TEST_URL").unwrap(),
+                )
+                .spawn()
+                .unwrap(),
+        )
+    };
+    let _a = start();
+    let _b = start();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let state:(String,String,String,u32)=sqlx::query_as("SELECT m.status,r.status,s.status,r.tool_calls_used
+            FROM messenger_messages m JOIN runs r ON r.id=m.run_id JOIN run_steps s ON s.run_id=r.id WHERE m.id=?")
+            .bind(message).fetch_one(db).await?;
+        if state.0 == "reconcile" {
+            assert_eq!(
+                state,
+                (
+                    "reconcile".into(),
+                    "reconcile".into(),
+                    "reconcile".into(),
+                    1
+                )
+            );
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "worker did not detect the orphan"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+    }
+    let events:i64=sqlx::query_scalar("SELECT COUNT(*) FROM run_events WHERE run_id=1 AND kind='messenger_send_interrupted' AND payload->>'$.message_id'=?")
+        .bind(message.to_string()).fetch_one(db).await?;
+    assert_eq!(events, 1);
     Ok(())
 }

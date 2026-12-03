@@ -72,6 +72,20 @@ async fn current(
     if conflict.is_some() {
         return Ok(None);
     }
+    let unresolved: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM webhook_events e
+        JOIN messenger_conversations c ON c.page_id=e.page_id AND c.id=?
+        WHERE e.status='pending' AND e.payload->>'$.kind'='messenger_echo'
+        AND e.payload->>'$.conversation'=CAST(c.id AS CHAR)
+        AND NOT EXISTS(SELECT 1 FROM messenger_messages m WHERE m.conversation_id=c.id
+            AND m.author='agent' AND m.meta_mid=BINARY e.payload->>'$.mid'))",
+    )
+    .bind(conversation)
+    .fetch_one(tx.as_mut())
+    .await?;
+    if unresolved {
+        return Ok(None);
+    }
     Ok(Some(DraftContext {
         run,
         conversation,
@@ -210,13 +224,25 @@ async fn finish_send(
     step: Option<u64>,
     receipt: Option<Vec<u8>>,
 ) -> sqlx::Result<Dispatch> {
+    let mut tx = pool.begin().await?;
+    let result = finish_in_tx(&mut tx, id, run, step, receipt).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+pub(super) async fn finish_in_tx(
+    finish: &mut Transaction<'_, MySql>,
+    id: u64,
+    run: u64,
+    step: Option<u64>,
+    receipt: Option<Vec<u8>>,
+) -> sqlx::Result<Dispatch> {
     let receipt = receipt.filter(|value| !value.is_empty() && value.len() <= 255);
     let (status, result) = if receipt.is_some() {
         ("accepted", Dispatch::Accepted)
     } else {
         ("reconcile", Dispatch::Reconcile)
     };
-    let mut finish = pool.begin().await?;
     let updated = sqlx::query(
         "UPDATE messenger_messages SET status=?, meta_mid=? WHERE id=? AND status IN ('sending','reconcile') AND meta_mid IS NULL",
     )
@@ -232,7 +258,6 @@ async fn finish_send(
         let confirmed: bool = sqlx::query_scalar(
             "SELECT status IN ('accepted','delivered','read') AND meta_mid IS NOT NULL AND (? IS NULL OR meta_mid=?) FROM messenger_messages WHERE id=?")
             .bind(receipt.as_deref()).bind(receipt.as_deref()).bind(id).fetch_one(finish.as_mut()).await?;
-        finish.commit().await?;
         return Ok(if confirmed {
             Dispatch::Accepted
         } else {
@@ -253,6 +278,5 @@ async fn finish_send(
             .execute(finish.as_mut())
             .await?;
     }
-    finish.commit().await?;
     Ok(result)
 }
