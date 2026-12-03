@@ -1,8 +1,9 @@
-﻿import React, { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 
 const id = location.pathname.match(/^\/approvals\/(\d+)$/)?.[1];
+const testing = location.pathname === "/messenger/tests";
 const token = new URLSearchParams(location.hash.slice(1)).get("token") || "";
 const endpoint = "/api/v1/approvals/" + id;
 const statusText = {
@@ -27,13 +28,47 @@ async function api(path, method = "GET", data, csrf) {
   return res.status === 204 ? null : res.json();
 }
 
+function MessengerTest({ pages, session, busy, perform }) {
+  const [page, setPage] = useState(pages[0]?.id || "");
+  const [result, setResult] = useState(null);
+  async function submit(e) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    setResult(null);
+    await perform(async () => setResult(await api(
+      "/api/v1/pages/" + page + "/messenger/tests", "POST",
+      { question: data.get("question"), context: data.get("context") }, session.csrf_token
+    )));
+  }
+  if (!pages.length) return <p>Chưa có Page được cấu hình mà bạn có quyền test.</p>;
+  return <>
+    <form onSubmit={submit} onChange={() => setResult(null)}>
+      <fieldset disabled={busy}>
+        <label>Page và agent<select value={page} onChange={e => setPage(e.target.value)}>
+          {pages.map(p => <option value={p.id} key={p.id}>{p.name} · {p.agent}</option>)}
+        </select></label>
+        <label>Câu hỏi<textarea name="question" required maxLength={2000}/></label>
+        <label>Ngữ cảnh mẫu<textarea name="context" maxLength={2000}/></label>
+        <button>Test câu trả lời</button>
+      </fieldset>
+    </form>
+    {result && <article aria-live="polite">
+      <h2>{result.decision === "reply" ? "Trả lời" : "Bàn giao"}</h2>
+      <p className="message">{result.answer || result.reason}</p>
+      <p>Page #{result.page_id} · {result.agent} · Revision {result.revision}</p>
+      <p>Skill: {result.skill || "Không dùng"}</p>
+      {result.source && <p>Nguồn #{result.source.id} · <code>{result.source.version}</code></p>}
+    </article>}
+  </>;
+}
+
 function App() {
   const [session, setSession] = useState(null);
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [locked, setLocked] = useState(false);
-  const valid = id && /^[a-f\d]{64}$/i.test(token);
+  const valid = testing || (id && /^[a-f\d]{64}$/i.test(token));
 
   async function load() {
     let current;
@@ -48,7 +83,7 @@ function App() {
       throw e;
     }
     setSession(current);
-    setDraft(await api(endpoint));
+    setDraft(await api(testing ? "/api/v1/messenger/test-pages" : endpoint));
   }
   function report(e) {
     if (e.status === 401) {
@@ -63,6 +98,7 @@ function App() {
         409: "Bản duyệt đã thay đổi hoặc hết hạn. Hãy mở liên kết mới nhất.",
       }[e.status] || "Không thể hoàn tất. Vui lòng thử lại.",
     );
+    if (testing && e.status === 409) setError("Page chưa có revision agent khả dụng.");
     if (e.status === 409) setLocked(true);
   }
   async function perform(work) {
@@ -133,14 +169,14 @@ function App() {
       </header>
       <main>
         <p className="section">Messenger</p>
-        <h1>Duyệt tin nhắn</h1>
+        <h1>{testing ? "Test câu trả lời" : "Duyệt tin nhắn"}</h1>
         {!valid ? (
           <p role="alert">
             Liên kết không hợp lệ. Hãy mở liên kết đầy đủ trong thông báo Zalo.
           </p>
         ) : !session && !busy ? (
           <form onSubmit={login}>
-            <h2>Đăng nhập để xem yêu cầu</h2>
+            <h2>{testing ? "Đăng nhập để chạy test" : "Đăng nhập để xem yêu cầu"}</h2>
             <label>
               Email
               <input
@@ -161,6 +197,8 @@ function App() {
             </label>
             <button>Đăng nhập</button>
           </form>
+        ) : testing && draft ? (
+          <MessengerTest pages={draft} session={session} busy={busy} perform={perform} />
         ) : draft ? (
           <article>
             <div className="summary">

@@ -107,6 +107,39 @@ pub async fn begin_draft(pool: &MySqlPool, run: u64) -> sqlx::Result<Option<Draf
     Ok(draft)
 }
 
+/// Evaluate the current customer's input with the same read-only decision used by Page tests.
+pub async fn assess_draft(
+    pool: &MySqlPool,
+    run: u64,
+) -> sqlx::Result<Option<(DraftContext, super::assessment::Assessment)>> {
+    let mut tx = pool.begin().await?;
+    let Some(draft) = current(&mut tx, run, "running").await? else {
+        return Ok(None);
+    };
+    if !reserve_tool_call(&mut tx, run).await? {
+        return Ok(None);
+    }
+    let row = sqlx::query(
+        "SELECT c.page_id,CAST(m.content->>'$.text' AS CHAR CHARACTER SET utf8mb4) AS question
+        FROM messenger_messages m JOIN messenger_conversations c ON c.id=m.conversation_id
+        WHERE m.id=? AND JSON_TYPE(m.content->'$.text')='STRING'",
+    )
+    .bind(draft.latest_input)
+    .fetch_optional(tx.as_mut())
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    let result = super::assessment::assess(
+        &mut tx,
+        row.try_get("page_id")?,
+        Some(draft.revision_id),
+        row.try_get("question")?,
+        "",
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(result.map(|r| (draft, r)))
+}
+
 /// The transfer of send authority is the commit of the sending record. Only
 /// its winner calls the provider. None means the outcome needs reconciliation.
 pub async fn dispatch_reply<F, Fut>(

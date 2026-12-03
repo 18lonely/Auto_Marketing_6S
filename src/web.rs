@@ -1,4 +1,5 @@
 mod meta;
+mod messenger_test;
 mod sessions;
 
 use crate::messenger::dispatch::approval::{Decision, DecisionResult, decide};
@@ -22,6 +23,9 @@ pub fn router(pool: MySqlPool) -> Router {
             "/approvals/{id}",
             tower_http::services::ServeFile::new(dist.join("index.html")),
         )
+        .route_service("/messenger/tests", tower_http::services::ServeFile::new(dist.join("index.html")))
+        .route("/api/v1/messenger/test-pages", get(messenger_test::pages))
+        .route("/api/v1/pages/{id}/messenger/tests", post(messenger_test::run))
         .nest_service(
             "/assets",
             tower_http::services::ServeDir::new(dist.join("assets")),

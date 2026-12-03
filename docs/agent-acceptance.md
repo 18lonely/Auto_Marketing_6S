@@ -95,6 +95,14 @@ Web có endpoint `/webhooks/meta`. Đặt `AUTOMARKETING_META_VERIFY_TOKEN` cho 
 
 Adapter gửi Messenger cần đặt metadata `automarketing:<message_id>` từ ID lệnh do worker cấp. Callback mô phỏng trong bộ thử dùng định dạng này. Web đối chiếu App ID, Page, PSID, mã lệnh và nguyên văn nội dung trước khi gắn MID cho lệnh chưa có biên nhận. Echo chưa rõ tác giả được lưu chờ phân loại và chặn lần gửi tự động tiếp theo trong đúng hội thoại. Bộ thử MySQL khởi chạy hai worker và web thật trên loopback sau khi tiến trình gửi dừng. Phép thử kiểm lease còn hạn, callback sai chữ ký, sai app, sai đích, nội dung khác và callback lặp.
 
+## Test câu trả lời trên Page (UC-10J)
+
+Sau khi build frontend, mở `/messenger/tests`, đăng nhập bằng tài khoản chủ Page hoặc được cấp quyền `test`, chọn Page và nhập câu hỏi. API nhận `question` và `context` tùy chọn tại `POST /api/v1/pages/{id}/messenger/tests`. Mỗi lần gọi kiểm lại quyền trước khi đọc nguồn. Web dùng revision mới nhất của agent đang phụ trách Page. Hàm worker `assess_draft` dùng cùng bộ đánh giá với revision cố định của run và câu hỏi lấy từ hội thoại.
+
+Bản đầu dùng câu trả lời mẫu đã được chủ Page duyệt trong `messenger_reviews`. Nguồn phải thuộc agent, còn `ready`, liên kết với tin agent của đúng Page, và có `case_snapshot.sku` cùng `case_snapshot.question`. Câu hỏi khớp sau khi chuẩn hóa chữ hoa/thường và khoảng trắng, mã SKU nằm trong đầu vào. Nếu tìm được đúng một mẫu, kết quả trả nguyên văn đáp án, ID và hash nguồn. Skill tùy chọn trong manifest có dạng `{"skills":[{"id":"handoff-phrases-v1","phrases":["gặp nhân viên"]}]}`. Khi mẫu chứa cụm từ bàn giao, thiếu căn cứ hoặc skill chưa hỗ trợ, kết quả ghi lý do. Tuyến này chưa chạy model sinh câu trả lời hoặc chỉ mục embedding.
+
+Chạy `cargo test --locked --test mysql_messenger_test -- --ignored` với MySQL thử trống theo quy ước trên. Bộ thử gọi HTTP cho hai Page có cùng SKU nhưng khác giá, kiểm thu hồi quyền, nguồn đã rút, quyết định bàn giao và đối chiếu với bản nháp run thật. Kiểm đếm run, tin, thông báo, chuyển trạng thái hội thoại và lượt tool phát hiện tác động ngoài ý muốn.
+
 ## Phần cần nghiệm thu tiếp
 
-Còn thiếu HTTPS trên domain triển khai, kiểm chứng giao tin qua bot Zalo thật, nghiệm thu callback với Meta thật, điều phối toàn vòng đời run và thu hồi slot/profile trên Windows, phân loại tin nhân viên và xử lý delivery/read và chế độ test UC-10J trên ứng dụng. Cần kiểm hai danh tính Windows độc lập, giới hạn bước và mạng của mọi tool CLI, rút nguồn trong khi truy vấn, chất lượng hội thoại do người đánh giá và mức tải bền vững. Bài đăng thật trên Page thử được hoãn theo yêu cầu.
+Còn thiếu HTTPS trên domain triển khai, kiểm chứng giao tin qua bot Zalo thật, nghiệm thu callback với Meta thật, điều phối toàn vòng đời run và thu hồi slot/profile trên Windows, phân loại tin nhân viên và xử lý delivery/read. Cần kiểm hai danh tính Windows độc lập, giới hạn bước và mạng của mọi tool CLI, rút nguồn trong khi truy vấn, chất lượng hội thoại do người đánh giá và mức tải bền vững. Bài đăng thật trên Page thử được hoãn theo yêu cầu.

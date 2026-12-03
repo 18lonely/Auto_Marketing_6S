@@ -28,12 +28,15 @@ pub fn lookup<'a>(
         s.active
             && s.page == route.page
             && s.agent == route.agent
-            && question
-                .split(|c: char| !c.is_alphanumeric() && c != '-')
-                .any(|word| !word.is_empty() && word.eq_ignore_ascii_case(s.sku))
+            && mentions_sku(question, s.sku)
     });
     let first = matches.next()?;
     matches.next().is_none().then_some(first)
+}
+
+fn mentions_sku(input: &str, sku: &str) -> bool {
+    input.split(|c: char| !c.is_alphanumeric() && c != '-')
+        .any(|word| !word.is_empty() && word.eq_ignore_ascii_case(sku))
 }
 
 pub enum Proposal<'a> {
@@ -91,3 +94,4 @@ pub fn authorize<'a>(
 }
 pub mod inbox;
 pub mod recovery;
+pub(crate) mod assessment;
