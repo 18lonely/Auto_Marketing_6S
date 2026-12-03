@@ -616,6 +616,22 @@ Bước 2 · Nếu định danh hoặc watermark chưa đủ để đối chiế
 | --- | --- | --- |
 | Một callback đã lưu chưa khớp được với bằng chứng của tin | Worker đối chiếu callback | Trạng thái hiện tại của tin giữ nguyên và sự kiện còn để đối soát. |
 
+### UC-10D · Hộp thư Messenger và bàn giao khách cho người trực
+
+**Tuyến trả lời.** Mỗi Page bật trả lời tự động có đúng một agent và một workflow Messenger được phép gửi tự động. Chủ Page chọn agent của mình. Quy tắc tạo run ở UC-10B vẫn áp dụng cho các workflow theo dõi, nhưng worker chỉ cấp quyền gửi cho tuyến trả lời đã chọn. Khi đổi tuyến, bản nháp của tuyến cũ mất quyền gửi.
+
+**Hàng đợi và RAG.** Sau khi lưu webhook, worker ghi tin vào lịch sử theo cặp (Page ID, PSID) và xếp việc trong cùng giao dịch nếu hội thoại đang bật. Dùng khóa sự kiện để chống ghi trùng. Mỗi hội thoại chỉ có một lượt giữ quyền gửi. Khi khách nhắn bổ sung trong lúc soạn, cập nhật lượt trả lời theo các tin còn chờ. Worker lấy Page, token, người nhận, agent và revision từ bản ghi phía server. Chỉ nạp lịch sử của hội thoại này và nguồn RAG sẵn sàng của agent áp dụng cho Page này. Lưu các tin đầu vào, đoạn nguồn và phiên bản dùng cho câu trả lời. Nếu thiếu căn cứ cho thông tin nghiệp vụ, giữ bản nháp để người trực xử lý.
+
+**Hộp thư trên web.** Danh sách theo Page hiển thị khách, tin cuối, số tin chờ và trạng thái. Trong hội thoại, hiển thị tin vào/ra, tác giả khi xác định được, tiến độ xếp hàng, soạn, gửi, Meta tiếp nhận, giao/đọc và mốc tắt/bật kèm lý do, người hoặc quy tắc thực hiện. Tin chưa rõ kết quả gửi chuyển sang đối soát trước khi thử lại.
+
+**Bàn giao nội bộ.** Khi chủ Page tắt thủ công hoặc một điều kiện dừng đã cấu hình xảy ra, khóa hội thoại và ghi cùng giao dịch trạng thái dừng, phiên bản trạng thái mới, thông báo trên web và yêu cầu gửi Zalo. Bot Zalo gửi tới nhóm chung thông tin nhận diện khách, tên Page, lý do và liên kết mở đúng hội thoại. Liên kết yêu cầu đăng nhập và kiểm quyền trên Page. Mỗi đợt bàn giao có một thông báo logic cho mỗi kênh. Nếu Zalo lỗi, lưu trạng thái và thử lại theo cùng yêu cầu. Việc bàn giao diễn ra im lặng phía Messenger. Tin khách gửi tiếp vẫn vào lịch sử, kể cả khi gửi Zalo chưa thành công.
+
+**Điều khiển thủ công.** Server kiểm người thao tác là chủ hiện tại theo `pages.owner_id` khi đổi agent, tắt hoặc bật lại tự động. Grant Page và tư cách thành viên nhóm Zalo không cấp quyền này. Khóa và kiểm phiên bản hội thoại khi ghi để phát hiện thao tác từ tab cũ. Worker kiểm lại tuyến, mốc tin và phiên bản trạng thái ngay tại bước nhận quyền gửi cuối cùng. Lệnh đã phát đi trước lúc dừng được theo dõi đến khi có kết quả. Đề xuất khi bật lại chỉ nhận tin mới kể từ mốc bật, bản nháp cũ hết hiệu lực.
+
+**Nghiệm thu.** Phát lại webhook, cho hai workflow cùng nhận tin và kiểm khách chỉ nhận một câu từ đúng agent. Dùng hai Page có nội dung RAG khác nhau để kiểm nguồn và đích gửi. Tắt khi đang soạn, gây lỗi gửi Zalo rồi gửi thêm tin khách: web hiện bàn giao, Zalo có việc thử lại, lịch sử có tin mới và bot không gửi thêm. Dùng tài khoản được cấp quyền configure để thử bật lại qua API phải bị từ chối. Chủ Page bật lại cho một khách chỉ tác động tới cặp Page/PSID đó.
+
+**Cần chốt trước khi triển khai.** Các tín hiệu nghiệp vụ tự động dừng, nơi nhân viên thực tế trả lời, trường thông tin khách được đưa vào nhóm chung và cách xử lý tin tồn khi bật lại. Cần xác minh bot gửi được vào nhóm Zalo đích bằng cấu hình thực tế.
+
 ## 11 · Nhận lượt, lập kế hoạch, phát tiến độ và hủy
 
 ### UC-11A · Nhận run và lập kế hoạch thực hiện
