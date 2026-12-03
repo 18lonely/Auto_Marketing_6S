@@ -1,0 +1,145 @@
+﻿:root {
+  font-family: Inter, "Segoe UI", sans-serif;
+  color: #192d28;
+  background: #f3f5ef;
+  font-size: 16px;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+header {
+  min-height: 66px;
+  padding: 12px max(6vw, 22px);
+  background: #143d33;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+header strong {
+  font-size: 20px;
+  letter-spacing: -0.04em;
+}
+main {
+  max-width: 720px;
+  margin: clamp(32px, 7vh, 80px) auto;
+  padding: 0 22px;
+}
+.section {
+  color: #48675a;
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+h1 {
+  font-size: clamp(32px, 5vw, 48px);
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+  margin: 0 0 30px;
+}
+article,
+form {
+  background: white;
+  border: 1px solid #cfd8ce;
+  border-radius: 14px;
+  padding: clamp(20px, 4vw, 34px);
+}
+h2,
+h3 {
+  margin: 0;
+}
+h2 {
+  font-size: 21px;
+}
+h3 {
+  font-size: 15px;
+}
+label {
+  display: block;
+  font-weight: 600;
+  margin: 20px 0;
+}
+input {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  border: 1px solid #9daea4;
+  border-radius: 6px;
+  padding: 12px;
+  font: inherit;
+}
+button {
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 10px 17px;
+  background: #17634e;
+  color: white;
+  cursor: pointer;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #ca932c;
+  outline-offset: 3px;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.secondary,
+.logout {
+  background: transparent;
+  color: inherit;
+  border-color: #b3c2b7;
+}
+.summary,
+footer {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.summary {
+  justify-content: space-between;
+}
+.status {
+  padding: 5px 10px;
+  background: #e3efe5;
+  color: #235642;
+  border-radius: 6px;
+  font-weight: 600;
+}
+dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 24px 0;
+  border-block: 1px solid #dde3dc;
+  padding: 20px 0;
+}
+dt {
+  font-size: 13px;
+  color: #596a60;
+}
+dd {
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+.message {
+  margin-top: 10px;
+  background: #f1f5f1;
+  border-left: 3px solid #65947b;
+  padding: 17px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+footer {
+  margin-top: 24px;
+}
+[role="alert"] {
+  color: #942b21;
+}

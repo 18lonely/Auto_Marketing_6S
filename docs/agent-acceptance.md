@@ -67,6 +67,26 @@ Khi chạy song song một phiên CLI dùng model giả, một tiến trình t�
 - Chạy `node tests/rag_vi.mjs keyword`. Để dùng embedding, cài `@huggingface/transformers@3.7.6` trong thư mục benchmark. Chuẩn bị bản local của `Xenova/multilingual-e5-small` tại revision `761b726dd34fb83930e26aab4e9ac3899aa1fa78`, gồm config, tokenizer, special tokens và `onnx/model_quantized.onnx`. Chạy `node tests/rag_vi.mjs embedding <model-dir> <đường-dẫn-dist/transformers.node.mjs>`. Quá trình đo chỉ đọc model local. Output JSON gồm từng câu, đáp án chuẩn, nguồn trả về và độ trễ p95.
 - Chạy `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/windows_ocr.ps1 -Iterations 500` để đo OCR. Máy cần có bộ ngôn ngữ Windows OCR.
 
+## Mở và duyệt từ thông báo Zalo
+
+Chạy từ gốc repo. Dùng `npm ci --prefix frontend` và `npm run build --prefix frontend` để tạo bản React trong `frontend/dist`. Chạy binary `web` như mục trên. Có thể chỉ định thư mục build bằng `AUTOMARKETING_FRONTEND_DIR`. Khi triển khai, cho reverse proxy HTTPS chuyển cả `/approvals/`, `/assets/` và `/api/v1/` về cùng web.
+
+Tiến trình tạo yêu cầu dùng `LinkKey::request` hoặc `LinkKey::revise` với khóa dùng chung của worker. Outbox lưu nonce ngẫu nhiên dạng `zalo:v1:…`; approval lưu hash mã. Worker tạo lại cùng mã khi thử lại. Các tham chiếu cũ do adapter khác cấp cần được xử lý bởi adapter đã tạo chúng.
+
+Đặt các biến dưới đây cho binary `worker`, rồi chạy `cargo run --locked --bin worker`.
+
+| Biến | Giá trị |
+|---|---|
+| `AUTOMARKETING_DATABASE_URL` | MySQL đã nạp schema; người duyệt có `users.zalo_chat_ref` trỏ tới chat đã liên kết. |
+| `AUTOMARKETING_PUBLIC_ORIGIN` | Origin HTTPS của web duyệt. Phép thử local cũng hỗ trợ HTTP loopback. |
+| `AUTOMARKETING_APPROVAL_KEY` | Khóa ngẫu nhiên 32 byte mã hóa hex; giữ ổn định cho tới khi các link đang chờ đã hết hạn. |
+| `AUTOMARKETING_ZALO_BOT_TOKEN` | Token của bot gửi thông báo duyệt. |
+| `AUTOMARKETING_ZALO_MOCK_ORIGIN` | Chỉ đặt khi kiểm thử. Worker gửi tới dịch vụ HTTP loopback ở đường dẫn `/botfixture/sendMessage` với token giả. |
+
+Worker khóa từng hàng, ghi lượt nhận việc 30 giây và giải phóng giao dịch trước khi gọi HTTP. Khi lỗi, worker thử lại sau 30 giây nếu approval vẫn còn hạn, đúng revision, đúng người và còn quyền. Nếu bên nhận đã gửi thông báo nhưng phản hồi bị mất, người duyệt có thể nhận lại cùng link. Quyết định đối với cùng bản duyệt vẫn có tính lũy đẳng. Adapter dùng JSON và lưu `result.message_id` của Zalo. [Hợp đồng sendMessage của Zalo Bot](https://bot.zapps.me/docs/apis/sendMessage/)
+
+Phép thử `cargo test --locked --test mysql_browser_approval -- --ignored` cần một MySQL thử trống theo quy ước trên, frontend đã build, Chromium hoặc Edge (`AUTOMARKETING_BROWSER` trỏ tới executable) và OpenSSL (`OPENSSL` hoặc PATH). Test dùng reverse proxy HTTPS local và chứng thư tạm thời. Hai worker gửi hai thông báo tới đúng chat mô phỏng, bỏ qua revision đã thay. Bên nhận trả 503 một lần; lần thử lại giữ nguyên link. Edge mở link, đăng nhập, kiểm nội dung rồi duyệt hoặc từ chối. Bản được duyệt tạo một tin ở dịch vụ Messenger giả. Bản bị từ chối tạo 0 tin.
+
 ## Phần cần nghiệm thu tiếp
 
-Còn thiếu giao diện duyệt trên trình duyệt, HTTPS triển khai và nhận callback Meta có chữ ký, kênh phát outbox qua Zalo, scheduler phục hồi tự động theo lease, phân loại echo/callback muộn và chế độ test UC-10J trên ứng dụng. Cần kiểm hai danh tính Windows độc lập, giới hạn bước và mạng của mọi tool CLI, rút nguồn trong khi truy vấn, chất lượng hội thoại do người đánh giá và mức tải bền vững. Bài đăng thật trên Page thử được hoãn theo yêu cầu.
+Còn thiếu HTTPS trên domain triển khai, kiểm chứng giao tin qua bot Zalo thật, nhận callback Meta có chữ ký, vòng xử lý run và phục hồi tự động theo lease, phân loại echo/callback muộn và chế độ test UC-10J trên ứng dụng. Cần kiểm hai danh tính Windows độc lập, giới hạn bước và mạng của mọi tool CLI, rút nguồn trong khi truy vấn, chất lượng hội thoại do người đánh giá và mức tải bền vững. Bài đăng thật trên Page thử được hoãn theo yêu cầu.

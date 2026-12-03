@@ -13,7 +13,18 @@ use serde_json::{Value, json};
 use sqlx::{MySqlPool, Row};
 
 pub fn router(pool: MySqlPool) -> Router {
+    let dist = std::env::var_os("AUTOMARKETING_FRONTEND_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("frontend/dist"));
     Router::new()
+        .route_service(
+            "/approvals/{id}",
+            tower_http::services::ServeFile::new(dist.join("index.html")),
+        )
+        .nest_service(
+            "/assets",
+            tower_http::services::ServeDir::new(dist.join("assets")),
+        )
         .route("/api/v1/sessions", post(sessions::login))
         .route(
             "/api/v1/sessions/current",
@@ -26,6 +37,9 @@ pub fn router(pool: MySqlPool) -> Router {
             |mut res: Response| async move {
                 res.headers_mut()
                     .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+                res.headers_mut().insert(header::REFERRER_POLICY,"no-referrer".parse().unwrap());
+                res.headers_mut().insert(header::CONTENT_SECURITY_POLICY,
+                    "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'".parse().unwrap());
                 res
             },
         ))
