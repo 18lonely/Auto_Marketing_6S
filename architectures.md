@@ -26,7 +26,16 @@ Khi đổi token, kiểm tra lại ID trước khi gắn vào Page đang có l�
 
 ## Luồng REST API đề xuất
 
-Axum phục vụ ứng dụng ReactJS đã build bằng Vite, REST API và SSE trên cùng origin HTTPS. Trình duyệt lưu cấu hình bằng `POST /api/v1/workflows`, rồi tạo lượt thực thi bằng `POST /api/v1/runs`. Sau khi ghi snapshot và xếp hàng trong MySQL, API trả `201 Created` và `Location` của run. Worker nhận việc ngay cả khi thành viên đóng tab. React mở trang `/runs/{id}`, đọc trạng thái qua URL API trong `Location`, rồi theo dõi SSE từ `last_seq` của trạng thái vừa đọc.
+![Kiến trúc triển khai mục tiêu](docs/deployment.svg)
+
+React đọc snapshot và gửi các thao tác quản trị qua REST cùng origin. Để theo dõi run hoặc hộp thư một Page, React mở WebSocket bảo mật đến Axum và đăng ký từ con trỏ cuối. Scheduler tiếp tục tạo run đến hạn trong MySQL. Worker giữ lease và phiên CLI ngay cả khi người dùng đóng tab.
+
+- **Từ CLI đến lịch sử.** Adapter đọc kế hoạch công khai, phần trả lời và kết quả công cụ được phép hiển thị trong khi tiến trình chạy. Worker lọc bí mật, gom các đoạn văn bản ngắn và ghi `run_events` theo `seq` cùng trạng thái liên quan trong một giao dịch. Sau commit, worker báo Redis để Axum đọc phần mới từ MySQL và đẩy qua WebSocket.
+- **Từ người dùng đến CLI.** Axum kiểm quyền điều khiển run, lưu lệnh theo `(run_id, command_id)`, rồi báo Redis. Worker giữ lease đọc lệnh và chuyển đến đúng phiên. Lịch sử phân biệt lệnh đã lưu, CLI đã xác nhận, bị từ chối hoặc chưa rõ kết quả. Với CLI chỉ nhận prompt đầu vào khi khởi chạy, giao diện hiển thị khả năng này và khóa thao tác gửi giữa lượt. Nếu worker dừng sau khi chuyển lệnh nhưng trước khi ghi xác nhận, worker phục hồi đối soát trạng thái phiên trước khi thử lại.
+- **Tin nhắn và thông báo.** Khi xử lý webhook, ghi tin, biên nhận hoặc bàn giao cùng sự kiện có số thứ tự riêng theo Page trong một giao dịch. Sau commit, báo Redis để Axum phát đến người đang có quyền xem Page. Worker gửi thông báo Zalo từ outbox riêng.
+- **Khôi phục.** Redis chỉ mang tín hiệu có thay đổi. Khi nối lại, khi Redis phục hồi và theo chu kỳ kể cả lúc không có tín hiệu, Axum đọc tiếp MySQL từ con trỏ đã phát. Worker cũng quét lệnh còn chờ. Nhờ vậy, kể cả khi tiến trình dừng ngay sau commit, dữ liệu vẫn đến được người nhận. Đặt Redis trên dịch vụ mạng riêng mà các tiến trình Windows truy cập được.
+
+
 
 Scheduler và worker dùng chung module nghiệp vụ và MySQL. Meta gửi callback tới `/webhooks/meta`. Dịch vụ tích hợp gọi Meta Graph API khi thực hiện hành động trên Page. [Hợp đồng REST API](docs/rest-api.md)
 
@@ -34,8 +43,8 @@ Scheduler và worker dùng chung module nghiệp vụ và MySQL. Meta gửi call
 
 | Thành phần | Trách nhiệm |
 | --- | --- |
-| Giao diện ReactJS | Hiển thị Profiles, Fanpages, Agents, Workflows, Lịch, Lịch sử, duyệt và Settings. Gửi form qua Fetch và cập nhật tiến độ bằng EventSource. |
-| Web Rust | Phục vụ bản build React, xác thực phiên, kiểm tra CSRF và quyền theo tài nguyên. API gửi sự kiện tiến độ qua SSE, hỗ trợ nối lại từ số thứ tự cuối. |
+| Giao diện ReactJS | Hiển thị Profiles, Fanpages, Agents, Workflows, Lịch, Lịch sử, duyệt và Settings. Gửi form qua Fetch và đọc lịch sử và gửi chỉ dẫn qua WebSocket. |
+| Web Rust | Phục vụ bản build React, xác thực phiên, kiểm tra CSRF và quyền theo tài nguyên. API gửi sự kiện tiến độ qua WebSocket, hỗ trợ nối lại từ số thứ tự cuối. |
 | Scheduler và worker Rust | Dùng chung mã nguồn với web, chạy tiến trình riêng để khởi động lại độc lập. Scheduler tạo lượt chạy trong MySQL. Worker nhận việc, áp giới hạn đồng thời và khởi chạy CLI thích hợp. |
 | Tích hợp Meta | Giữ token phía server. Nhận webhook HTTPS qua domain hiện có của dự án, kiểm tra chữ ký, lưu sự kiện và loại bản gửi lại trước khi tạo task. Lưu cả tin đi, đối chiếu echo với lệnh gửi rồi phân loại nhân viên, bot hoặc chưa rõ. Chỉ tin đến của khách được kích hoạt tuyến trả lời. |
 | Tích hợp trình duyệt | Webapp cấp ID riêng khi tạo profile. Worker giữ khóa độc quyền và chỉ mở profile trên server theo yêu cầu của bước agent đã được cấp quyền. README của dự án công bố hỗ trợ Windows và mô tả cơ chế dọn profile tạm. Biến STEALTH_BROWSER_MCP_DATA_DIR dành cho dữ liệu đầu ra của MCP. Cần kiểm tra bản cài có thể gắn lại đúng thư mục dữ liệu Chrome bền vững sau khi đóng và khởi động lại. [stealth-browser-mcp](https://github.com/vibheksoni/stealth-browser-mcp) |
@@ -95,7 +104,7 @@ Người dùng yêu cầu agent dùng profile A đọc bản mô tả sản ph�
 ## Thứ tự triển khai giao diện
 
 1. Dựng React và Axum cùng origin. Kiểm tra đăng nhập, tải lại trang và trở về đúng URL sau khi xác thực.
-2. Với một agent và Page thử nghiệm, lưu workflow thủ công, tạo run, xem tiến độ và mở bằng chứng. Thử gửi lại sau khi mất phản hồi, đóng tab rồi mở lại, và cho worker ghi sự kiện ngay giữa lúc tải trạng thái và mở SSE. Mỗi yêu cầu chạy chỉ tạo một run và giao diện nhận đủ sự kiện theo thứ tự.
+2. Với một agent và Page thử nghiệm, lưu workflow thủ công, tạo run, xem tiến độ và mở bằng chứng. Thử gửi lại sau khi mất phản hồi, đóng tab rồi mở lại, và cho worker ghi sự kiện ngay giữa lúc tải trạng thái và mở WebSocket. Mỗi yêu cầu chạy chỉ tạo một run và giao diện nhận đủ sự kiện theo thứ tự.
 3. Hoàn thiện quản lý tài nguyên và chia sẻ, cấu hình agent và nguồn kiến thức, lịch và trigger, phê duyệt qua Zalo, lịch sử và Settings. Đối chiếu từng luồng với các điều kiện nghiệm thu dưới đây.
 
 ## Điều kiện nghiệm thu khi triển khai

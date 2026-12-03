@@ -8,10 +8,10 @@
 
 | Phạm vi | Hiện có trong repo | Khoảng trống so với thiết kế |
 | --- | --- | --- |
-| Giao diện và REST | [Router Axum](../src/web.rs) phục vụ assets, trang duyệt, trang test Messenger, API phiên, duyệt, chọn Page test, chạy test và callback Meta. [React](../frontend/src/main.jsx) dùng các tuyến này. | Các trang quản trị, tạo workflow, lịch, lịch sử, Settings và SSE trong [hợp đồng REST](rest-api.md) còn thiếu. Chưa có cấu hình proxy Vite cho môi trường phát triển như cây đề xuất. |
+| Giao diện và REST | [Router Axum](../src/web.rs) phục vụ assets, trang duyệt, trang test Messenger, API phiên, duyệt, chọn Page test, chạy test và callback Meta. [React](../frontend/src/main.jsx) dùng các tuyến này. | Các trang quản trị, tạo workflow, lịch, lịch sử, Settings và WebSocket trong [hợp đồng REST](rest-api.md) còn thiếu. Chưa có cấu hình proxy Vite cho môi trường phát triển như cây đề xuất. |
 | Tiến trình và module | [Ba binary](../src/bin) đã có. Logic dùng chung nằm ở `src/messenger/`, `src/cli/`, `src/web/`, `src/storage/` và `src/zalo.rs`. | Cây trong [cấu trúc dự án](project-structure.md) là bố cục đích. Session, Zalo và giám sát CLI đã có dưới tên khác. Phần thiếu về chức năng gồm điều phối workflow/slot/profile, quản trị agent, browser, mail và pipeline Python RAG. |
 | Dữ liệu | [DDL](schema.mysql.sql) và [ERD](erd.md) bao phủ tài khoản, quyền, revision, run, bước, sự kiện, lease, hộp thư và outbox. Các fixture MySQL tạo được trạng thái trung gian để thử độc lập. | Cần migration phiên bản, vùng tệp có ACL, kho secret, sao lưu và diễn tập khôi phục. Có bảng hoặc dữ liệu fixture chưa đủ để nghiệm thu API tạo và vận hành tài nguyên. |
-| Bằng chứng | [Tests](../tests) chứa harness SQLite, bộ MySQL, hồi quy tiếng Việt, thử HTTP/trình duyệt và tiến trình Windows. [Examples](../examples) chứa phép thử sandbox, dynamic tool và quét hạn một lượt. | [README](../README.md) còn mô tả repo ở mức tài liệu và DDL. Sơ đồ run/SSE ở đó mô tả luồng đích. Khi xét từng mốc, dùng entry point thực tế và điều kiện nghiệm thu của [kiến trúc](../architectures.md) cùng [15 nhóm use case](use-cases.md). |
+| Bằng chứng | [Tests](../tests) chứa harness SQLite, bộ MySQL, hồi quy tiếng Việt, thử HTTP/trình duyệt và tiến trình Windows. [Examples](../examples) chứa phép thử sandbox, dynamic tool và quét hạn một lượt. | [README](../README.md) còn mô tả repo ở mức tài liệu và DDL. Sơ đồ run/WebSocket ở đó mô tả luồng đích. Khi xét từng mốc, dùng entry point thực tế và điều kiện nghiệm thu của [kiến trúc](../architectures.md) cùng [15 nhóm use case](use-cases.md). |
 
 ## Điều kiện trước mốc 3 và trước khi mở tự động hóa
 
@@ -46,9 +46,10 @@ Phạm vi đầu tiên của UC-04, UC-06, UC-08, UC-11, UC-13 và UC-14. Dùng 
 
 - [ ] Test token bằng yêu cầu chỉ đọc, đối chiếu Page ID, lưu tham chiếu bí mật. Tạo revision agent đầu tiên và form chọn agent, Page, prompt. Chọn đăng bài văn bản được phép thực hiện ngay cho lần thử này.
 - [ ] Tách thao tác lưu workflow và tạo run. Ghi snapshot cùng khóa chống trùng trong MySQL trước khi trả `201`. Worker nhận slot, gọi CLI lập kế hoạch, kiểm quyền trước khi gửi bài qua API Meta và ghi ID bài làm bằng chứng.
-- [ ] Hiển thị các bước và bằng chứng trên trang run. Đọc snapshot cùng `last_seq`, nối SSE từ vị trí đó và ưu tiên `Last-Event-ID` khi nối lại.
+- [ ] Bổ sung lưu trữ lệnh theo run và sự kiện theo Page. Nối WebSocket với MySQL và Redis Pub/Sub cho lịch sử task, tin nhắn và bàn giao. Kiểm tra đọc bù khi rớt mạng hoặc mất tín hiệu Redis.
+- [ ] Dùng CLI thật để kiểm tra plan và đoạn trả lời xuất hiện trước khi run kết thúc. Gửi chỉ dẫn vào đúng phiên, thử gửi trùng ID, mất lease và CLI thiếu khả năng nhận input.
 
-**Nghiệm thu.** Gửi lại cùng yêu cầu sau khi mất phản hồi phải nhận đúng run cũ và chỉ có một bài trên Page thử. Đóng tab trong lúc chạy rồi mở lại vẫn thấy ID bài. Nếu worker ghi sự kiện giữa lúc tải snapshot và mở SSE, giao diện vẫn hiển thị đủ sự kiện theo thứ tự.
+**Nghiệm thu.** Gửi lại cùng yêu cầu sau khi mất phản hồi phải nhận đúng run cũ và chỉ có một bài trên Page thử. Đóng tab trong lúc chạy rồi mở lại vẫn thấy ID bài. Nếu worker ghi sự kiện giữa lúc tải snapshot và mở WebSocket, giao diện vẫn hiển thị đủ sự kiện theo thứ tự.
 
 ## 4. Quản lý Page, profile và quyền dùng chung
 

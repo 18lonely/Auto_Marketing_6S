@@ -49,20 +49,9 @@ Ba bộ tích hợp đăng bài, đăng reel và trả lời bình luận nằm 
 
 Thiết kế hướng tới một Windows Server phục vụ khoảng 20 thành viên và 20 profile trình duyệt. Đây là quy mô mục tiêu, còn cần kiểm thử tải trên máy triển khai. [Thiết kế kiến trúc](architectures.md)
 
-```mermaid
-flowchart LR
-    UI["Giao diện React"] <-->|"REST và sự kiện SSE"| Web["Web · Axum"]
-    Meta["Meta"] -->|"Webhook"| Web
-    Web <--> DB[("MySQL")]
-    Scheduler["Scheduler"] -->|"Tạo lượt đến hạn"| DB
-    Worker["Worker"] <-->|"Nhận việc và lưu kết quả"| DB
-    Worker --> Agent["CLI và kho kiến thức"]
-    Worker --> Browser["Profile trình duyệt"]
-    Worker -->|"Thực hiện hành động"| Meta
-    Worker -->|"Thông báo"| Zalo["Zalo"]
-```
+[![Sơ đồ triển khai từ giao diện React xuống các dịch vụ tích hợp](docs/deployment.svg)](docs/deployment.svg)
 
-Web phục vụ giao diện và tiếp nhận yêu cầu. Scheduler tạo lượt chạy theo lịch. Worker gọi agent, quản lý profile và kiểm tra lại quyền trên Page trước khi gửi. Ba tiến trình Rust dùng chung MySQL để lưu trạng thái, quyết định duyệt và tham chiếu đến bằng chứng. Token tích hợp được giữ phía server.
+Trong kiến trúc đích, React gửi chỉ dẫn qua WebSocket và nhận kế hoạch, câu trả lời cùng tin Messenger ngay khi có cập nhật. Axum và worker ghi MySQL trước khi báo thay đổi qua Redis. Đóng tab rồi mở lại sẽ đọc tiếp lịch sử từ vị trí cuối. Phần realtime đang ở giai đoạn thiết kế. [Hợp đồng giao tiếp](docs/rest-api.md) · [Tiến độ triển khai](docs/roadmap.md)
 
 ## Chạy thử Messenger trên Windows
 

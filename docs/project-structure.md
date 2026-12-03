@@ -18,10 +18,10 @@ AutoMarketing/
 ├── src/
 │   ├── lib.rs                   # Module dùng chung cho ba binary
 │   ├── bin/
-│   │   ├── web.rs               # HTTP, webhook, SSE
+│   │   ├── web.rs               # HTTP, webhook, WebSocket
 │   │   ├── scheduler.rs         # Lịch đến hạn, hết hạn duyệt và lời mời
 │   │   └── worker.rs            # Nhận run, chạy bước, xử lý việc nền và outbox
-│   ├── web/                     # Bản build React, REST API /api/v1, session, CSRF và SSE
+│   ├── web/                     # Bản build React, REST API /api/v1, session, CSRF và WebSocket
 │   ├── auth/                    # Mật khẩu, lời mời, quyền theo tài nguyên
 │   ├── agents/                  # Revision, nguồn kiến thức, cấu hình thực thi
 │   ├── workflows/               # Trigger, snapshot, kế hoạch, duyệt, kết quả
@@ -39,7 +39,7 @@ AutoMarketing/
 │   ├── package-lock.json
 │   ├── vite.config.js           # Proxy API khi phát triển
 │   ├── index.html
-│   ├── src/                     # Trang React, điều hướng, Fetch và EventSource
+│   ├── src/                     # Trang React, điều hướng, Fetch và WebSocket
 │   └── dist/                    # Sản phẩm build để phát hành
 ├── python/rag/                  # Entry point index/query, dependency lock
 └── tests/                       # Kiểm chứng tích hợp theo tiêu chí kiến trúc
@@ -51,13 +51,13 @@ Rust, MySQL, RAG-Anything và các tích hợp nghiệp vụ đến từ kiến 
 
 | Khu vực | Thư viện hoặc chương trình | Dữ liệu vào và trách nhiệm |
 | --- | --- | --- |
-| HTTP và giao diện | Rust `axum`, `tokio`, ReactJS, Vite, Fetch và EventSource | Axum phục vụ tệp tĩnh, REST API và SSE. React dựng màn hình trong trình duyệt. [Luồng HTTP](rest-api.md) |
+| HTTP và giao diện | Rust `axum`, `tokio`, ReactJS, Vite, Fetch và WebSocket | Axum phục vụ tệp tĩnh, REST API và WebSocket. React dựng màn hình trong trình duyệt. [Luồng HTTP](rest-api.md) |
 | Lưu trữ | MySQL/InnoDB, Rust `sqlx` với driver MySQL | Pool kết nối, bind tham số, giao dịch cấp việc, truy vấn quyền và lịch sử. |
 | Kiểu dữ liệu | `serde`, `serde_json`, `uuid` | DTO có kiểu, snapshot JSON và mã yêu cầu chống trùng. |
 | Lịch | `chrono`, `chrono-tz`, `cron` | Tính lần chạy kế tiếp theo biểu thức và múi giờ, lưu thời điểm UTC. |
 | Tài khoản và tính toàn vẹn | `argon2`, `rand`, `sha2`, `hmac` | Băm mật khẩu bằng Argon2id, sinh mã ngẫu nhiên, băm token phiên/lời mời/duyệt, kiểm tra chữ ký webhook trên body gốc. |
 | HTTP đi và SMTP | `reqwest` với TLS, `lettre` | Meta Graph, Messenger, Zalo Bot và Gmail SMTP. Credential do dịch vụ giữ. |
-| Quan sát | `tracing`, `tracing-subscriber` | Log theo run/step, lọc trường nhạy cảm trước khi ghi hoặc phát SSE. |
+| Quan sát | `tracing`, `tracing-subscriber` | Log theo run/step, lọc trường nhạy cảm trước khi ghi hoặc phát WebSocket. |
 | Cô lập Windows | `windows` (Windows API), `tokio::process` | ACL theo agent, tài khoản hạn quyền, Job Objects và quản lý cây tiến trình. |
 | Agent | Antigravity CLI, Codex CLI, Claude CLI | Mỗi adapter khám phá khả năng của bản cài thực tế, dùng tài khoản CLI chung trên server. |
 | Profile | stealth-browser-mcp đã cài | Gắn định danh vào vùng Chrome bền vững, mở/đóng phiên theo khóa độc quyền. |
@@ -65,7 +65,7 @@ Rust, MySQL, RAG-Anything và các tích hợp nghiệp vụ đến từ kiến 
 
 ## Phát triển và triển khai giao diện
 
-Khi phát triển, Vite phục vụ giao diện và chuyển tiếp `/api/v1/*` tới Axum, kể cả luồng SSE. Dùng HTTPS để thử cookie `Secure` và kiểm tra sự kiện được chuyển tới trình duyệt ngay sau khi ghi.
+Khi phát triển, Vite phục vụ giao diện và chuyển tiếp `/api/v1/*` tới Axum, kể cả luồng WebSocket. Dùng HTTPS để thử cookie `Secure` và kiểm tra sự kiện được chuyển tới trình duyệt ngay sau khi ghi.
 
 Khi đóng gói, chạy `npm ci` và `npm run build` trong `frontend/`, phát hành `dist/` cùng phiên bản backend. Axum phục vụ các tệp này trên Windows Server. Node chỉ tham gia bước phát triển và build. Axum định tuyến `/api/v1/*` và `/webhooks/meta` trước, giữ nguyên mã lỗi và kiểu phản hồi của từng endpoint. Các yêu cầu GET tới trang React như `/runs/103` trả `index.html` để mở trực tiếp hoặc tải lại. Tệp thiếu dưới `/assets/` trả `404`.
 
@@ -84,4 +84,4 @@ Khi đóng gói, chạy `npm ci` và `npm run build` trong `frontend/`, phát h�
 
 Web giải quyết định danh nội bộ thành đường dẫn sau khi kiểm quyền. Worker lưu tham chiếu vào MySQL. Chương trình thành viên chỉ được chạy bằng quyền Windows thông thường trong vùng agent được cấp. Tách tài khoản tiến trình giữ token, đăng nhập CLI và kết nối MySQL khỏi mã của thành viên. Worker có thể giao công việc cho Python qua stdin/stdout với thông điệp có kiểu. Chỉ tiến trình suy luận cục bộ được nhận tệp, truy vấn và trích đoạn RAG.
 
-Domain HTTPS hiện có dẫn webhook và liên kết duyệt tới web. Scheduler ghi run vào MySQL. Worker đọc hàng đợi, ghi trạng thái và sự kiện trước khi web phát SSE. Service account, đường dẫn dữ liệu tuyệt đối, khả năng gắn lại profile sau reboot và mức cô lập của từng CLI phải xác minh trên máy đích. `STEALTH_BROWSER_MCP_DATA_DIR` là thư mục đầu ra MCP. Thư mục Chrome bền vững cần cấu hình và thử riêng.
+Domain HTTPS hiện có dẫn webhook và liên kết duyệt tới web. Scheduler ghi run vào MySQL. Worker đọc hàng đợi, ghi trạng thái và sự kiện trước khi web phát WebSocket. Service account, đường dẫn dữ liệu tuyệt đối, khả năng gắn lại profile sau reboot và mức cô lập của từng CLI phải xác minh trên máy đích. `STEALTH_BROWSER_MCP_DATA_DIR` là thư mục đầu ra MCP. Thư mục Chrome bền vững cần cấu hình và thử riêng.

@@ -97,7 +97,7 @@ Bước 1 · Nếu email hoặc mật khẩu sai, dùng cùng thông báo lỗi 
 
 **Luồng thay thế và ngoại lệ**
 
-Bước 1 · Phiên hết hạn dẫn đến đăng nhập lại trước khi đọc thêm dữ liệu hoặc nối lại SSE. Thiếu quyền truy cập bị từ chối.
+Bước 1 · Phiên hết hạn dẫn đến đăng nhập lại trước khi đọc thêm dữ liệu hoặc nối lại WebSocket. Thiếu quyền truy cập bị từ chối.
 
 **Tiêu chí nghiệm thu**
 
@@ -868,19 +868,19 @@ Bước 1 · Hết slot thì run tiếp tục chờ. Bước 3 · Profile bận 
 | --- | --- | --- |
 | Còn đúng một slot | Hai worker đồng thời nhận việc | Chỉ một run được cấp slot. Số lease đang giữ không vượt giới hạn. |
 
-### UC-11B · Theo dõi tiến độ và nối lại SSE
+### UC-11B · Theo dõi tiến độ và nối lại WebSocket
 
 | Mục | Đặc tả |
 | --- | --- |
 | Tác nhân và mục tiêu | Người có quyền xem theo dõi run qua trình duyệt. |
 | Tiền điều kiện | Run đã có ID. |
-| Kích hoạt | Thành viên mở trang chi tiết hoặc trình duyệt nối lại SSE. |
+| Kích hoạt | Thành viên mở trang chi tiết hoặc trình duyệt nối lại WebSocket. |
 | Hậu điều kiện thành công | UI dựng lại tiến độ từ snapshot và sự kiện đã commit theo đúng thứ tự. |
 
 **Luồng chính**
 
-1. Mỗi lần đổi trạng thái, khóa run, tăng last_seq, ghi run_events và cập nhật bước trong cùng giao dịch. Web phát SSE sau commit. CLI chỉ có stdout vẫn tạo mốc bắt đầu, yêu cầu công cụ, lỗi và kết thúc từ các sự kiện worker quan sát được.
-2. Tab đọc trạng thái và `last_seq` của run rồi mở EventSource với `?after={last_seq}`. Khi trình duyệt tự nối lại, web ưu tiên `Last-Event-ID`, kiểm quyền xem và phát các sự kiện sau con trỏ theo thứ tự. Client bỏ seq đã hiện. Sau mất mạng có thể dựng lại tiến độ và bằng chứng.
+1. Mỗi lần đổi trạng thái, khóa run, tăng last_seq, ghi run_events và cập nhật bước trong cùng giao dịch. Web phát WebSocket sau commit. CLI chỉ có stdout vẫn tạo mốc bắt đầu, yêu cầu công cụ, lỗi và kết thúc từ các sự kiện worker quan sát được.
+2. Tab đọc snapshot và đăng ký WebSocket từ `last_seq`. Khi nối lại, tab gửi số cuối đã áp dụng. Web kiểm quyền và đọc bù từ MySQL theo thứ tự.
 
 **Luồng thay thế và ngoại lệ**
 
@@ -890,7 +890,7 @@ Bước 2 · Server kiểm lại quyền khi nối lại. Client bỏ các `seq`
 
 | Cho trước | Khi | Thì |
 | --- | --- | --- |
-| Tab mở với `after=12`, đã nhận đến sự kiện 15 rồi mất mạng | Trình duyệt nối lại với `Last-Event-ID: 15` | Server phát từ sự kiện sau 15 theo thứ tự. Các bước đã hiện không bị lặp. |
+| Tab mở với `after=12`, đã nhận đến sự kiện 15 rồi mất mạng | Tab đăng ký lại với `after=15` | Server phát từ sự kiện sau 15 theo thứ tự. Các bước đã hiện không bị lặp. |
 
 ### UC-11C · Hủy lượt chạy
 
@@ -981,7 +981,7 @@ Bước 2 · Nếu gửi Zalo lỗi, ghi lỗi và lần thử sau. UI vẫn hi�
 
 **Luồng chính**
 
-1. Worker lấy lại slot/profile khi cần, xác nhận lại snapshot đã duyệt, đích, quyền người giao và điều kiện Meta hiện hành. Sai khác dừng trước khi gửi. Người dùng nhận tiến độ qua SSE.
+1. Worker lấy lại slot/profile khi cần, xác nhận lại snapshot đã duyệt, đích, quyền người giao và điều kiện Meta hiện hành. Sai khác dừng trước khi gửi. Người dùng nhận tiến độ qua WebSocket.
 
 **Luồng thay thế và ngoại lệ**
 
