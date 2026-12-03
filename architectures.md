@@ -24,6 +24,12 @@ Bộ chọn hiển thị hành động khả dụng theo Page và lý do khóa, 
 
 Khi đổi token, kiểm tra lại ID trước khi gắn vào Page đang có lịch chạy.
 
+## Luồng REST API đề xuất
+
+Web Rust phục vụ HTML và REST API cùng origin. Trình duyệt lưu cấu hình bằng `POST /api/v1/workflows`, rồi tạo lượt thực thi bằng `POST /api/v1/runs`. Sau khi ghi snapshot và xếp hàng trong MySQL, API trả `201 Created` và `Location` của run. Worker nhận việc ngay cả khi thành viên đóng tab. Khi mở lại, trang đọc run theo URL đó và theo dõi sự kiện qua SSE.
+
+Scheduler và worker dùng chung module nghiệp vụ và MySQL. Meta gửi callback tới `/webhooks/meta`. Dịch vụ tích hợp gọi Meta Graph API khi thực hiện hành động trên Page. [Hợp đồng REST API](docs/rest-api.md)
+
 ## Thành phần triển khai đề xuất
 
 | Thành phần | Trách nhiệm |

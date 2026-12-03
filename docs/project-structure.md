@@ -10,6 +10,7 @@ AutoMarketing/
 ├── docs/
 │   ├── project-structure.md
 │   ├── use-cases.md
+│   ├── rest-api.md
 │   ├── erd.md
 │   └── schema.mysql.sql          # DDL khởi tạo
 ├── Cargo.toml
@@ -20,7 +21,7 @@ AutoMarketing/
 │   │   ├── web.rs               # HTTP, webhook, SSE
 │   │   ├── scheduler.rs         # Lịch đến hạn, hết hạn duyệt và lời mời
 │   │   └── worker.rs            # Nhận run, chạy bước, xử lý việc nền và outbox
-│   ├── web/                     # Route, session, CSRF, form, API sự kiện
+│   ├── web/                     # HTML, REST API /api/v1, session, CSRF và SSE
 │   ├── auth/                    # Mật khẩu, lời mời, quyền theo tài nguyên
 │   ├── agents/                  # Revision, nguồn kiến thức, cấu hình thực thi
 │   ├── workflows/               # Trigger, snapshot, kế hoạch, duyệt, kết quả
@@ -46,7 +47,7 @@ Rust, MySQL, RAG-Anything và các tích hợp nghiệp vụ đến từ kiến 
 
 | Khu vực | Thư viện hoặc chương trình | Dữ liệu vào và trách nhiệm |
 | --- | --- | --- |
-| HTTP và giao diện | Rust `axum`, `tokio`, `askama`, JS EventSource | Nhận form, render HTML phía server, stream sự kiện theo số thứ tự. |
+| HTTP và giao diện | Rust `axum`, `tokio`, `askama`, JS Fetch và EventSource | Render HTML phía server. JS gửi dữ liệu form tới REST API và nhận tiến độ qua SSE. [Luồng HTTP](rest-api.md) |
 | Lưu trữ | MySQL/InnoDB, Rust `sqlx` với driver MySQL | Pool kết nối, bind tham số, giao dịch cấp việc, truy vấn quyền và lịch sử. |
 | Kiểu dữ liệu | `serde`, `serde_json`, `uuid` | DTO có kiểu, snapshot JSON và mã yêu cầu chống trùng. |
 | Lịch | `chrono`, `chrono-tz`, `cron` | Tính lần chạy kế tiếp theo biểu thức và múi giờ, lưu thời điểm UTC. |
