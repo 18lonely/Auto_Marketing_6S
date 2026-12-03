@@ -27,6 +27,10 @@ sequenceDiagram
 
 Thiết kế dùng ba tiến trình Rust trên một Windows Server. **Web** dùng Axum để phục vụ giao diện React được đóng gói bằng Vite, cung cấp REST API và truyền sự kiện tiến độ (SSE). **Scheduler** đưa các lượt chạy đến hạn vào hàng đợi. **Worker** nhận việc và thực thi các bước. Cả ba dùng chung MySQL để lưu quy trình, lịch và trạng thái thực thi.
 
+## Chạy thử luồng Messenger
+
+Chạy `cargo test --locked --test messenger_harness` trên Windows có Rust và bộ công cụ build C/C++ cho MSVC. Bộ thử dùng hai Page giả có cùng SKU, tra câu trả lời đã duyệt và kiểm đề xuất của agent theo phạm vi run. Ca phục hồi khởi động worker trong tiến trình riêng và đếm số tin ở dịch vụ nhận mô phỏng sau khi worker dừng. Hai tệp SQLite tạm mô phỏng hai nơi commit độc lập. MySQL vẫn là kho dữ liệu trong thiết kế triển khai.
+
 ## <img src="https://api.iconify.design/lucide/book-open.svg?color=%23358880" width="20" height="20" alt=""> Tài liệu
 
 | Bạn muốn tìm hiểu | Bắt đầu từ đây |

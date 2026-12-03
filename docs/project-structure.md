@@ -2,7 +2,7 @@
 
 [Kiến trúc nguồn](../architectures.md) · [Use case](use-cases.md) · [ERD](erd.md) · [Schema MySQL](schema.mysql.sql)
 
-Thiết kế triển khai trên một Windows Server cho khoảng 20 thành viên và 20 profile. Cây dưới đây là bố cục đề xuất cho giai đoạn viết ứng dụng. Repo hiện mới có tài liệu. Một Cargo package với ba binary dùng chung các module Rust đủ để web, scheduler và worker có thể khởi động lại độc lập.
+Thiết kế triển khai trên một Windows Server cho khoảng 20 thành viên và 20 profile. Cây dưới đây là bố cục đề xuất cho giai đoạn viết ứng dụng. Cargo package hiện có module quyết định trả lời Messenger và harness tích hợp. Ba binary web, scheduler và worker nằm trong kế hoạch triển khai.
 
 ```text
 AutoMarketing/

@@ -34,6 +34,7 @@ credentials.json
 secrets.json
 
 # Dependencies and generated files
+/target/
 node_modules/
 .venv/
 venv/

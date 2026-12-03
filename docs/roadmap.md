@@ -4,6 +4,14 @@ Lộ trình bắt đầu từ kho tài liệu và DDL hiện có, kết thúc kh
 
 Phạm vi và điều kiện nghiệm thu lấy từ [kiến trúc](../architectures.md) và [15 nhóm use case](use-cases.md). Khi viết mã, dùng [cấu trúc dự án](project-structure.md) để đặt module, [REST API](rest-api.md) để nối React với Axum, [ERD](erd.md) và [DDL MySQL](schema.mysql.sql) để đối chiếu giao dịch và ràng buộc dữ liệu.
 
+## Kiểm chứng agent trước lần đăng bài thử
+
+- [x] Chạy harness Messenger với hai Page giả, cùng mã sản phẩm nhưng khác đáp án. Kiểm nguồn cũ, đích khác, quyền gửi bị thu hồi và hành động ngoài phạm vi. Dừng tiến trình quanh thời điểm gửi rồi đối chiếu số tác động tại dịch vụ nhận.
+- [ ] Chạy một adapter CLI thật trên máy đích. Dùng hai tài khoản thực thi và dữ liệu đánh dấu để kiểm thư mục, tiến trình con, mạng, log và bí mật. Kiểm hủy, timeout và giới hạn số bước. Chỉ bật khả năng đã kiểm được của từng adapter.
+- [ ] Nối kiểm quyền vào worker MySQL với route, phiên bản hội thoại, chế độ tiếp quản và quyền hiện hành tại thời điểm nhận quyền gửi. Đối soát phải gắn bằng chứng của nhà cung cấp với đúng lệnh. Giữ trạng thái chờ xử lý khi chưa xác định kết quả.
+- [ ] Trước khi bật profile, chốt nơi sinh TOTP và quyền tiếp cận khóa dài hạn. Trước khi bật học từ Messenger, kiểm tin mẫu cùng hội thoại, tác giả và Page của agent, loại thông tin khách riêng tư khỏi ngữ cảnh học và thử rút nguồn trong lúc truy vấn.
+- [ ] Dùng tuyến test UC-10J với bộ câu hỏi tiếng Việt cố định và tập giữ lại. Đo tìm đúng nguồn trong top-k, trả lời có căn cứ, bàn giao đúng, p95 và RAM/VRAM. So tìm từ khóa với embedding trước khi chọn kết hợp hoặc rerank. Kiểm 0 kết quả sai Page hoặc dùng nguồn đã rút trong bộ thử.
+
 ## 1. Dựng nền tảng trên Windows Server
 
 - [ ] Tạo một Cargo package với ba binary `web`, `scheduler`, `worker`. Build React bằng Vite, cho Axum phục vụ giao diện và `/api/v1` trên cùng origin HTTPS. Kiểm tra DNS và TLS trên domain dự kiến nhận webhook và mở liên kết duyệt.
